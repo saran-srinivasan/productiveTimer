@@ -8,37 +8,29 @@ on:
 
 jobs:
   backend:
-    name: Backend (Rust)
+    name: Backend (Node / Fastify)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
         with:
-          components: rustfmt, clippy
+          node-version: 22
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
 
-      - name: Cache Cargo dependencies
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.cargo/bin/
-            ~/.cargo/registry/index/
-            ~/.cargo/registry/cache/
-            ~/.cargo/git/db/
-            backend/target/
-          key: ${{ runner.os }}-cargo-${{ hashFiles('backend/Cargo.lock') }}
-          restore-keys: |
-            ${{ runner.os }}-cargo-
+      - name: Install backend dependencies
+        run: npm --prefix backend ci
 
-      - name: Rustfmt Check
-        run: cargo fmt --manifest-path backend/Cargo.toml -- --check
+      - name: Typecheck Backend
+        run: npm --prefix backend run check
 
-      - name: Clippy Linter
-        run: cargo clippy --manifest-path backend/Cargo.toml -- -D warnings
+      - name: Build Backend
+        run: npm --prefix backend run build
 
       - name: Run Backend Integration Tests
-        run: cargo test --manifest-path backend/Cargo.toml
+        run: npm --prefix backend test
 
   frontend:
     name: Frontend (Vite / React)
@@ -49,7 +41,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
 
       - name: Install dependencies

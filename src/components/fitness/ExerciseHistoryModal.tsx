@@ -1,19 +1,23 @@
 import React, { useEffect, useState } from "react";
-import { ExerciseProgressionDataDto } from "../../types/api";
+import { ExerciseProgressionDataDto, ExerciseHistoryPointDto } from "../../types/api";
 import { fetchExerciseProgressionApi } from "../../apiClient";
+import { WorkoutEntry } from "../../types/ledger";
 
 interface ExerciseHistoryModalProps {
   exerciseName: string;
+  recentWorkouts?: WorkoutEntry[];
   onClose: () => void;
 }
 
 export const ExerciseHistoryModal: React.FC<ExerciseHistoryModalProps> = ({
   exerciseName,
+  recentWorkouts = [],
   onClose,
 }) => {
   const [data, setData] = useState<ExerciseProgressionDataDto | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [activeMetric, setActiveMetric] = useState<"weight" | "estimated_1rm" | "volume">("estimated_1rm");
+  const [selectedIdx, setSelectedIdx] = useState<number | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -22,8 +26,40 @@ export const ExerciseHistoryModal: React.FC<ExerciseHistoryModalProps> = ({
         setLoading(true);
         const res = await fetchExerciseProgressionApi(exerciseName);
         if (active) setData(res);
-      } catch (err) {
-        console.error("Failed to load progression:", err);
+      } catch {
+        // Build local fallback from recentWorkouts
+        if (!active) return;
+        const norm = exerciseName.trim().toLowerCase();
+        const matching = recentWorkouts
+          .filter((w) => w.kind === "strength" && w.exercise.trim().toLowerCase() === norm)
+          .slice()
+          .sort((a, b) => a.date.localeCompare(b.date));
+
+        const history: ExerciseHistoryPointDto[] = matching.map((w) => {
+          const weight = Number(w.weight || 0);
+          const reps = Number(w.reps || 0);
+          const e1rm = reps > 0 ? weight * (36 / (37 - Math.min(reps, 36))) : weight;
+          return {
+            work_date: w.date,
+            set_number: 1,
+            weight,
+            reps,
+            estimated_1rm: e1rm,
+            volume: (Number(w.sets) || 1) * reps * weight,
+          };
+        });
+
+        setData({
+          exercise_name: exerciseName,
+          records: {
+            exercise_name: exerciseName,
+            heaviest_weight: history.length ? Math.max(...history.map((h) => h.weight)) : null,
+            max_reps: history.length ? Math.max(...history.map((h) => h.reps)) : null,
+            estimated_1rm: history.length ? Math.max(...history.map((h) => h.estimated_1rm)) : null,
+            max_volume_set: history.length ? Math.max(...history.map((h) => h.volume)) : null,
+          },
+          history,
+        });
       } finally {
         if (active) setLoading(false);
       }
@@ -32,12 +68,11 @@ export const ExerciseHistoryModal: React.FC<ExerciseHistoryModalProps> = ({
     return () => {
       active = false;
     };
-  }, [exerciseName]);
+  }, [exerciseName, recentWorkouts]);
 
   const history = data?.history ?? [];
   const records = data?.records;
 
-  // Compute SVG chart coordinates
   const values = history.map((pt) => {
     if (activeMetric === "weight") return pt.weight;
     if (activeMetric === "estimated_1rm") return pt.estimated_1rm;
@@ -50,8 +85,8 @@ export const ExerciseHistoryModal: React.FC<ExerciseHistoryModalProps> = ({
 
   const chartWidth = 560;
   const chartHeight = 180;
-  const paddingX = 40;
-  const paddingY = 25;
+  const paddingX = 36;
+  const paddingY = 24;
 
   const points = history.map((pt, idx) => {
     const x =
@@ -69,243 +104,142 @@ export const ExerciseHistoryModal: React.FC<ExerciseHistoryModalProps> = ({
   });
 
   const polylineStr = points.map((p) => `${p.x},${p.y}`).join(" ");
+  const activePoint = selectedIdx !== null ? points[selectedIdx] : points[points.length - 1];
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      className="fixed inset-0 z-50 bg-black/75 backdrop-blur-md flex items-center justify-center p-4"
-    >
-      <div className="w-full max-w-2xl bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-2xl flex flex-col max-h-[90vh]">
-        {/* Header */}
-        <div className="flex items-center justify-between pb-4 border-b border-slate-800">
+    <div className="gym-modal-backdrop" role="dialog" aria-modal="true" aria-label={`Progression for ${exerciseName}`}>
+      <div className="gym-modal-card">
+        <div className="gym-modal-head">
           <div>
-            <div className="text-xs font-semibold uppercase tracking-wider text-emerald-400">
-              Longitudinal Progression
-            </div>
-            <h3 className="text-xl font-bold text-slate-100 flex items-center gap-2">
-              <span>📈</span> {exerciseName}
-            </h3>
+            <p className="eyebrow" style={{ color: "var(--signal-green)" }}>
+              LONGITUDINAL PROGRESSION
+            </p>
+            <h3>📈 {exerciseName}</h3>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="w-8 h-8 rounded-full bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-slate-100 flex items-center justify-center transition-colors"
-          >
+          <button type="button" className="gym-icon-btn" onClick={onClose} aria-label="Close modal">
             ✕
           </button>
         </div>
 
-        {loading ? (
-          <div className="py-16 text-center text-slate-400">
-            <div className="animate-spin inline-block w-8 h-8 border-4 border-current border-t-transparent text-emerald-500 rounded-full" />
-            <p className="mt-2 text-xs">Loading longitudinal performance data...</p>
-          </div>
-        ) : history.length === 0 ? (
-          <div className="py-12 text-center text-slate-400">
-            <p>No historical logged sets found for {exerciseName} yet.</p>
-          </div>
-        ) : (
-          <div className="overflow-y-auto pt-4 space-y-5">
-            {/* PR summary row */}
-            {records && (
-              <div className="grid grid-cols-3 gap-3">
-                <div className="p-3 rounded-xl bg-slate-800/60 border border-slate-800 text-center">
-                  <div className="text-[10px] text-slate-400 uppercase tracking-wider font-semibold">
-                    Heaviest Load
-                  </div>
-                  <div className="text-lg font-black text-emerald-400 font-mono">
-                    {records.heaviest_weight ? `${records.heaviest_weight} kg` : "—"}
-                  </div>
-                </div>
-                <div className="p-3 rounded-xl bg-slate-800/60 border border-slate-800 text-center">
-                  <div className="text-[10px] text-slate-400 uppercase tracking-wider font-semibold">
-                    Peak 1RM (Brzycki)
-                  </div>
-                  <div className="text-lg font-black text-amber-400 font-mono">
-                    {records.estimated_1rm ? `${records.estimated_1rm.toFixed(1)} kg` : "—"}
-                  </div>
-                </div>
-                <div className="p-3 rounded-xl bg-slate-800/60 border border-slate-800 text-center">
-                  <div className="text-[10px] text-slate-400 uppercase tracking-wider font-semibold">
-                    Max Set Volume
-                  </div>
-                  <div className="text-lg font-black text-indigo-400 font-mono">
-                    {records.max_volume_set
-                      ? `${records.max_volume_set.toLocaleString()} kg`
-                      : "—"}
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {/* Metric Switcher */}
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold text-slate-400">Progression Trajectory:</span>
-              <div className="flex rounded-lg bg-slate-800/80 p-0.5 border border-slate-700/60 text-xs">
-                <button
-                  type="button"
-                  onClick={() => setActiveMetric("estimated_1rm")}
-                  className={`px-3 py-1 rounded-md font-semibold transition-all ${
-                    activeMetric === "estimated_1rm"
-                      ? "bg-amber-500 text-slate-950 shadow"
-                      : "text-slate-400 hover:text-slate-200"
-                  }`}
-                >
-                  Est. 1RM
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setActiveMetric("weight")}
-                  className={`px-3 py-1 rounded-md font-semibold transition-all ${
-                    activeMetric === "weight"
-                      ? "bg-emerald-500 text-slate-950 shadow"
-                      : "text-slate-400 hover:text-slate-200"
-                  }`}
-                >
-                  Weight
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setActiveMetric("volume")}
-                  className={`px-3 py-1 rounded-md font-semibold transition-all ${
-                    activeMetric === "volume"
-                      ? "bg-indigo-500 text-slate-950 shadow"
-                      : "text-slate-400 hover:text-slate-200"
-                  }`}
-                >
-                  Volume
-                </button>
-              </div>
+        <div className="gym-modal-body">
+          {loading ? (
+            <div style={{ padding: "36px 0", textAlign: "center", color: "var(--ink-secondary)" }}>
+              Loading progression telemetry...
             </div>
+          ) : history.length === 0 ? (
+            <div style={{ padding: "36px 0", textAlign: "center", color: "var(--ink-secondary)" }}>
+              No historical sessions recorded for {exerciseName} yet.
+            </div>
+          ) : (
+            <>
+              {records && (
+                <div className="gym-pr-metrics" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(120px, 1fr))" }}>
+                  <div className="gym-pr-metric-box">
+                    <span>Peak Load</span>
+                    <strong style={{ color: "var(--signal-green)" }}>
+                      {records.heaviest_weight != null ? `${records.heaviest_weight} kg` : "—"}
+                    </strong>
+                  </div>
+                  <div className="gym-pr-metric-box">
+                    <span>Est. 1RM</span>
+                    <strong style={{ color: "var(--phosphor-amber)" }}>
+                      {records.estimated_1rm != null ? `${records.estimated_1rm.toFixed(1)} kg` : "—"}
+                    </strong>
+                  </div>
+                  <div className="gym-pr-metric-box">
+                    <span>Max Reps</span>
+                    <strong>{records.max_reps != null ? `${records.max_reps}` : "—"}</strong>
+                  </div>
+                </div>
+              )}
 
-            {/* SVG Chart */}
-            <div className="p-3 rounded-2xl bg-slate-950/70 border border-slate-800 overflow-hidden">
-              <svg
-                viewBox={`0 0 ${chartWidth} ${chartHeight}`}
-                className="w-full h-44 overflow-visible"
+              <div style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
+                {(
+                  [
+                    { id: "estimated_1rm", label: "Est. 1RM" },
+                    { id: "weight", label: "Weight (kg)" },
+                    { id: "volume", label: "Volume (kg)" },
+                  ] as const
+                ).map((m) => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    className={`gym-btn gym-btn-sm ${activeMetric === m.id ? "gym-btn-primary" : ""}`}
+                    onClick={() => setActiveMetric(m.id)}
+                  >
+                    {m.label}
+                  </button>
+                ))}
+              </div>
+
+              <div
+                style={{
+                  background: "var(--panel-recessed)",
+                  border: "1px solid var(--milled-border)",
+                  borderRadius: "var(--radius-sm)",
+                  padding: "12px",
+                }}
               >
-                {/* Horizontal grid lines */}
-                <line
-                  x1={paddingX}
-                  y1={paddingY}
-                  x2={chartWidth - paddingX}
-                  y2={paddingY}
-                  stroke="#334155"
-                  strokeDasharray="3 3"
-                />
-                <line
-                  x1={paddingX}
-                  y1={chartHeight / 2}
-                  x2={chartWidth - paddingX}
-                  y2={chartHeight / 2}
-                  stroke="#334155"
-                  strokeDasharray="3 3"
-                />
-                <line
-                  x1={paddingX}
-                  y1={chartHeight - paddingY}
-                  x2={chartWidth - paddingX}
-                  y2={chartHeight - paddingY}
-                  stroke="#334155"
-                />
-
-                {/* Y-axis labels */}
-                <text
-                  x={paddingX - 6}
-                  y={paddingY + 4}
-                  fill="#94a3b8"
-                  fontSize="10"
-                  textAnchor="end"
+                <svg
+                  viewBox={`0 0 ${chartWidth} ${chartHeight}`}
+                  style={{ width: "100%", height: "auto", display: "block" }}
                 >
-                  {maxVal.toFixed(0)}
-                </text>
-                <text
-                  x={paddingX - 6}
-                  y={chartHeight - paddingY + 4}
-                  fill="#94a3b8"
-                  fontSize="10"
-                  textAnchor="end"
-                >
-                  {minVal.toFixed(0)}
-                </text>
-
-                {/* Polyline trend */}
-                {points.length > 1 && (
-                  <polyline
-                    fill="none"
-                    stroke={
-                      activeMetric === "estimated_1rm"
-                        ? "#f59e0b"
-                        : activeMetric === "weight"
-                          ? "#10b981"
-                          : "#6366f1"
-                    }
-                    strokeWidth="3"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    points={polylineStr}
+                  <line
+                    x1={paddingX}
+                    y1={chartHeight - paddingY}
+                    x2={chartWidth - paddingX}
+                    y2={chartHeight - paddingY}
+                    stroke="var(--milled-border)"
+                    strokeWidth="1"
                   />
-                )}
-
-                {/* Data points */}
-                {points.map((p, idx) => (
-                  <g key={idx} className="group">
+                  {points.length > 1 && (
+                    <polyline
+                      fill="none"
+                      stroke="var(--volt-lime)"
+                      strokeWidth="2.5"
+                      points={polylineStr}
+                    />
+                  )}
+                  {points.map((p, idx) => (
                     <circle
+                      key={`${p.pt.work_date}-${idx}`}
                       cx={p.x}
                       cy={p.y}
-                      r="4.5"
-                      fill="#0f172a"
-                      stroke={
-                        activeMetric === "estimated_1rm"
-                          ? "#f59e0b"
-                          : activeMetric === "weight"
-                            ? "#10b981"
-                            : "#6366f1"
-                      }
-                      strokeWidth="2.5"
-                      className="cursor-pointer hover:r-6 transition-all"
+                      r={activePoint === p ? 6 : 4}
+                      fill={activePoint === p ? "var(--hazard-orange)" : "var(--volt-lime)"}
+                      style={{ cursor: "pointer" }}
+                      onClick={() => setSelectedIdx(idx)}
                     />
-                    <title>
-                      {`${p.pt.work_date} Set #${p.pt.set_number}: ${p.pt.weight}kg × ${p.pt.reps} reps (1RM: ${p.pt.estimated_1rm.toFixed(1)}kg)`}
-                    </title>
-                  </g>
-                ))}
-              </svg>
-            </div>
+                  ))}
+                </svg>
 
-            {/* Set History Log */}
-            <div>
-              <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-400 mb-2">
-                All Recorded Sets Chronology
-              </h4>
-              <div className="divide-y divide-slate-800 border border-slate-800 rounded-xl overflow-hidden text-xs">
-                {history.map((pt, idx) => (
+                {activePoint && (
                   <div
-                    key={idx}
-                    className="p-3 flex items-center justify-between hover:bg-slate-800/30 transition-colors"
+                    style={{
+                      marginTop: "8px",
+                      display: "flex",
+                      justifyContent: "space-between",
+                      fontFamily: "var(--font-mono)",
+                      fontSize: "0.75rem",
+                      color: "var(--ink-secondary)",
+                    }}
                   >
-                    <div>
-                      <span className="font-semibold text-slate-200 mr-2">{pt.work_date}</span>
-                      <span className="text-slate-400 font-mono">Set #{pt.set_number}</span>
-                    </div>
-                    <div className="flex items-center gap-4 font-mono">
-                      <span className="text-slate-100 font-bold">
-                        {pt.weight} kg × {pt.reps} reps
-                      </span>
-                      <span className="text-amber-400 text-[11px]">
-                        1RM: {pt.estimated_1rm.toFixed(1)} kg
-                      </span>
-                      <span className="text-indigo-400 text-[11px]">
-                        Vol: {pt.volume.toLocaleString()} kg
-                      </span>
-                    </div>
+                    <span>Date: <strong style={{ color: "var(--ink-pure)" }}>{activePoint.pt.work_date}</strong></span>
+                    <span>
+                      {activePoint.pt.weight}kg × {activePoint.pt.reps} · 1RM ~{activePoint.pt.estimated_1rm.toFixed(1)}kg
+                    </span>
                   </div>
-                ))}
+                )}
               </div>
-            </div>
-          </div>
-        )}
+            </>
+          )}
+        </div>
+
+        <div className="gym-modal-foot">
+          <button type="button" className="gym-btn" onClick={onClose}>
+            Close
+          </button>
+        </div>
       </div>
     </div>
   );

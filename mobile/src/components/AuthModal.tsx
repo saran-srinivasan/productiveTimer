@@ -75,7 +75,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ visible, onClose }) => {
           </Text>
           <Text style={styles.subtitle}>
             {isSetup
-              ? "Enter your master password to authenticate with the Rust backend."
+              ? "Enter your master password to authenticate with the backend."
               : "Create a master password (minimum 12 characters) for your data."}
           </Text>
 

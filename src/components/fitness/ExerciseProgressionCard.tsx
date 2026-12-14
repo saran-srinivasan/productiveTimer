@@ -14,67 +14,66 @@ export const ExerciseProgressionCard: React.FC<ExerciseProgressionCardProps> = (
     <div
       role="article"
       aria-label={`PR card for ${pr.exercise_name}`}
-      className="p-5 rounded-2xl bg-slate-900/60 border border-slate-800 hover:border-slate-700/80 transition-all shadow-md backdrop-blur-md flex flex-col justify-between"
+      className="gym-pr-card"
     >
-      <div>
-        <div className="flex items-center justify-between mb-3">
-          <div className="flex items-center gap-2">
-            <span className="text-xl">🏆</span>
-            <h4 className="font-bold text-slate-100 text-sm">{pr.exercise_name}</h4>
-          </div>
-          {onOpenHistory && (
-            <button
-              type="button"
-              onClick={() => onOpenHistory(pr.exercise_name)}
-              className="text-[11px] font-semibold px-2 py-1 rounded bg-indigo-500/10 hover:bg-indigo-500/20 text-indigo-300 border border-indigo-500/20 transition-colors"
-            >
-              Trend 📈
-            </button>
-          )}
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: "8px", minWidth: 0 }}>
+          <span style={{ fontSize: "1.1rem" }}>🏆</span>
+          <h4
+            style={{
+              fontSize: "0.9rem",
+              overflow: "hidden",
+              textOverflow: "ellipsis",
+              whiteSpace: "nowrap",
+            }}
+          >
+            {pr.exercise_name}
+          </h4>
+        </div>
+        {onOpenHistory && (
+          <button
+            type="button"
+            onClick={() => onOpenHistory(pr.exercise_name)}
+            className="gym-btn gym-btn-sm"
+          >
+            Trend 📈
+          </button>
+        )}
+      </div>
+
+      <div className="gym-pr-metrics">
+        <div className="gym-pr-metric-box">
+          <span>Heaviest Load</span>
+          <strong style={{ color: "var(--signal-green)" }}>
+            {pr.heaviest_weight !== undefined && pr.heaviest_weight !== null
+              ? `${pr.heaviest_weight} kg`
+              : "—"}
+          </strong>
         </div>
 
-        <div className="grid grid-cols-2 gap-2 text-xs mb-3">
-          <div className="p-2.5 rounded-xl bg-slate-800/60 border border-slate-800">
-            <div className="text-[10px] text-slate-400 uppercase tracking-wider font-semibold">
-              Heaviest Load
-            </div>
-            <div className="text-base font-black text-emerald-400 font-mono mt-0.5">
-              {pr.heaviest_weight !== undefined && pr.heaviest_weight !== null
-                ? `${pr.heaviest_weight} kg`
-                : "—"}
-            </div>
-          </div>
+        <div className="gym-pr-metric-box">
+          <span>Est. 1RM (Brzycki)</span>
+          <strong style={{ color: "var(--phosphor-amber)" }}>
+            {pr.estimated_1rm !== undefined && pr.estimated_1rm !== null
+              ? `${pr.estimated_1rm.toFixed(1)} kg`
+              : "—"}
+          </strong>
+        </div>
 
-          <div className="p-2.5 rounded-xl bg-slate-800/60 border border-slate-800">
-            <div className="text-[10px] text-slate-400 uppercase tracking-wider font-semibold">
-              Est. 1RM (Brzycki)
-            </div>
-            <div className="text-base font-black text-amber-400 font-mono mt-0.5">
-              {pr.estimated_1rm !== undefined && pr.estimated_1rm !== null
-                ? `${pr.estimated_1rm.toFixed(1)} kg`
-                : "—"}
-            </div>
-          </div>
+        <div className="gym-pr-metric-box">
+          <span>Max Reps Set</span>
+          <strong>
+            {pr.max_reps !== undefined && pr.max_reps !== null ? `${pr.max_reps} reps` : "—"}
+          </strong>
+        </div>
 
-          <div className="p-2.5 rounded-xl bg-slate-800/60 border border-slate-800">
-            <div className="text-[10px] text-slate-400 uppercase tracking-wider font-semibold">
-              Max Reps Set
-            </div>
-            <div className="text-sm font-bold text-slate-200 font-mono mt-0.5">
-              {pr.max_reps !== undefined && pr.max_reps !== null ? `${pr.max_reps} reps` : "—"}
-            </div>
-          </div>
-
-          <div className="p-2.5 rounded-xl bg-slate-800/60 border border-slate-800">
-            <div className="text-[10px] text-slate-400 uppercase tracking-wider font-semibold">
-              Max Set Volume
-            </div>
-            <div className="text-sm font-bold text-slate-200 font-mono mt-0.5">
-              {pr.max_volume_set !== undefined && pr.max_volume_set !== null
-                ? `${pr.max_volume_set.toLocaleString()} kg`
-                : "—"}
-            </div>
-          </div>
+        <div className="gym-pr-metric-box">
+          <span>Max Set Volume</span>
+          <strong style={{ color: "var(--chrono-cyan)" }}>
+            {pr.max_volume_set !== undefined && pr.max_volume_set !== null
+              ? `${pr.max_volume_set.toLocaleString()} kg`
+              : "—"}
+          </strong>
         </div>
       </div>
     </div>

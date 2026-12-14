@@ -1,0 +1,86 @@
+name: Rollback Oracle Cloud VM
+
+on:
+  workflow_dispatch:
+    inputs:
+      image_tag:
+        description: "Image tag (commit SHA) to roll back to. Leave empty to restore the previous deployed tag."
+        required: false
+        default: ""
+        type: string
+
+permissions: {}
+
+jobs:
+  rollback:
+    name: Rollback Application Container
+    runs-on: ubuntu-latest
+    concurrency:
+      group: production-vm-deploy
+      cancel-in-progress: false
+    steps:
+      - name: Run rollback on Oracle VM over SSH
+        env:
+          VM_HOST: ${{ secrets.VM_HOST }}
+          VM_USER: ${{ secrets.VM_USER }}
+          VM_SSH_KEY: ${{ secrets.VM_SSH_KEY }}
+          VM_APP_PATH: ${{ secrets.VM_APP_PATH }}
+          VM_SSH_KNOWN_HOSTS: ${{ secrets.VM_SSH_KNOWN_HOSTS }}
+          GHCR_USERNAME: ${{ secrets.GHCR_USERNAME }}
+          GHCR_READ_TOKEN: ${{ secrets.GHCR_READ_TOKEN }}
+          ROLLBACK_TAG: ${{ inputs.image_tag }}
+        run: |
+          set -Eeuo pipefail
+
+          for var in VM_HOST VM_USER VM_SSH_KEY VM_APP_PATH GHCR_USERNAME GHCR_READ_TOKEN; do
+            if [[ -z "${!var:-}" ]]; then
+              echo "ERROR: Required GitHub secret '${var}' is not configured." >&2
+              exit 1
+            fi
+          done
+
+          GHCR_IMAGE="ghcr.io/$(printf '%s' "${{ github.repository }}" | tr '[:upper:]' '[:lower:]')"
+
+          install -m 700 -d "${HOME}/.ssh"
+          KEY_FILE="${HOME}/.ssh/deploy_key"
+          KNOWN_HOSTS_FILE="${HOME}/.ssh/known_hosts"
+          trap 'rm -f "${KEY_FILE}" "${KNOWN_HOSTS_FILE}"' EXIT
+
+          printf '%s\n' "${VM_SSH_KEY}" > "${KEY_FILE}"
+          chmod 600 "${KEY_FILE}"
+
+          STRICT_OPT="accept-new"
+          if [[ -n "${VM_SSH_KNOWN_HOSTS:-}" ]]; then
+            printf '%s\n' "${VM_SSH_KNOWN_HOSTS}" > "${KNOWN_HOSTS_FILE}"
+            chmod 600 "${KNOWN_HOSTS_FILE}"
+            STRICT_OPT="yes"
+          fi
+
+          SSH_OPTS=(
+            -i "${KEY_FILE}"
+            -o "BatchMode=yes"
+            -o "StrictHostKeyChecking=${STRICT_OPT}"
+            -o "UserKnownHostsFile=${KNOWN_HOSTS_FILE}"
+            -o "ConnectTimeout=15"
+            -o "ServerAliveInterval=15"
+            -o "ServerAliveCountMax=4"
+          )
+
+          echo "Executing rollback on Oracle VM (requested tag: '${ROLLBACK_TAG:-<previous>}')"
+          {
+            printf 'export VM_APP_PATH=%q\n' "${VM_APP_PATH}"
+            printf 'export GHCR_IMAGE=%q\n' "${GHCR_IMAGE}"
+            printf 'export GHCR_USERNAME=%q\n' "${GHCR_USERNAME}"
+            printf 'export GHCR_READ_TOKEN=%q\n' "${GHCR_READ_TOKEN}"
+            printf 'export ROLLBACK_TAG=%q\n' "${ROLLBACK_TAG}"
+            printf 'exec %q/scripts/rollback.sh\n' "${VM_APP_PATH}"
+          } | ssh "${SSH_OPTS[@]}" "${VM_USER}@${VM_HOST}" "bash -s"
+
+      - name: Report rollback status
+        if: always()
+        run: |
+          {
+            echo "### Oracle Cloud VM Rollback"
+            echo "- **Requested Tag**: \`${{ inputs.image_tag || 'previous (.deploy/previous_tag)' }}\`"
+            echo "- **Outcome**: \`${{ job.status }}\`"
+          } >> "${GITHUB_STEP_SUMMARY}"

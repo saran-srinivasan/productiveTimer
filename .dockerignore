@@ -6,9 +6,9 @@
 node_modules/
 mobile/node_modules/
 
-# Rust build artifacts
-backend/target/
-target/
+# Backend build / dev artifacts
+backend/node_modules/
+backend/dist/
 
 # Frontend build outputs
 dist/
@@ -43,3 +43,4 @@ test-results/
 *.swp
 *.swo
 .agents/
+.deploy/

@@ -327,7 +327,7 @@ export function Header({ onOpenQuickCapture }: HeaderProps = {}) {
               type="button"
               className="sync-now-button"
               onClick={syncNow}
-              title="Manual Sync to Rust Backend"
+              title="Manual Sync to Backend"
               style={{
                 fontSize: "11px",
                 fontWeight: "800",

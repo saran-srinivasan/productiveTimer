@@ -1,6 +1,6 @@
 /**
- * Shared API contracts and DTOs matching backend Rust types in backend/src/models.rs.
- * All property keys strictly mirror Rust serde serialization (snake_case database representation).
+ * Shared API contracts and DTOs matching backend types in backend/src/models.ts.
+ * All property keys use snake_case database representation.
  */
 
 export interface FocusTaskDto {

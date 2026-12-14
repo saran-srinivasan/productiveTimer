@@ -47,10 +47,12 @@ next-env.d.ts
 
 dist
 
-# rust backend & sqlite
-/backend/target/
+# backend & sqlite
+/backend/node_modules/
+/backend/dist/
 /data/
 /backend/data/
 *.db
 *.db-wal
 *.db-shm
+.deploy/
