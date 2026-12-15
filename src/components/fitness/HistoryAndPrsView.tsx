@@ -4,6 +4,7 @@ import { WorkoutEntry } from "../../types/ledger";
 import { ExerciseProgressionCard } from "./ExerciseProgressionCard";
 import { WorkoutRow } from "../WorkoutRow";
 import { formatLoad } from "../../utils/format";
+import { Badge, Button, Chip, EmptyState, Input, SectionHeader, Select, Skeleton } from "../ui";
 
 interface HistoryAndPrsViewProps {
   prs: PersonalRecordItemDto[];
@@ -63,151 +64,111 @@ export const HistoryAndPrsView: React.FC<HistoryAndPrsViewProps> = ({
   }, [recentWorkouts, kindFilter, searchQuery]);
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: "24px" }}>
-      {/* Shared Filter Toolbar */}
-      <div className="gym-panel gym-history-toolbar">
-        <div style={{ display: "flex", flexWrap: "wrap", gap: "10px", flex: 1, minWidth: "220px" }}>
-          <input
-            type="search"
-            className="gym-input"
-            style={{ maxWidth: "320px" }}
-            placeholder="Search exercises or notes..."
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-          />
-
-          <div style={{ display: "flex", gap: "6px" }}>
-            {(["all", "strength", "cardio"] as const).map((k) => (
-              <button
-                key={k}
-                type="button"
-                className={`gym-btn gym-btn-sm ${kindFilter === k ? "gym-btn-primary" : ""}`}
-                onClick={() => setKindFilter(k)}
-              >
-                {k}
-              </button>
-            ))}
-          </div>
+    <div className="stack stack--lg">
+      <div className="gym-toolbar">
+        <Input
+          type="search"
+          className="gym-toolbar__search"
+          aria-label="Search exercises or notes"
+          placeholder="Search exercises or notes"
+          value={searchQuery}
+          onChange={(e) => setSearchQuery(e.target.value)}
+        />
+        <div className="gym-toolbar__chips" role="group" aria-label="Filter by type">
+          {(["all", "strength", "cardio"] as const).map((k) => (
+            <Chip key={k} tone="train" selected={kindFilter === k} onClick={() => setKindFilter(k)}>
+              {k === "all" ? "All" : k === "strength" ? "Strength" : "Cardio"}
+            </Chip>
+          ))}
         </div>
-
-        <button type="button" className="gym-btn gym-btn-orange gym-btn-sm" onClick={onOpenQuickLog}>
-          + Quick Log
-        </button>
+        <Button variant="secondary" icon="plus" onClick={onOpenQuickLog}>
+          Quick log
+        </Button>
       </div>
 
-      {/* PR & Overload Matrix */}
-      <section style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
-        <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: "10px" }}>
-          <div>
-            <p className="eyebrow" style={{ color: "var(--phosphor-amber)" }}>
-              PROGRESSIVE OVERLOAD ENGINE
-            </p>
-            <h3>Personal Records &amp; Est. 1RM</h3>
-          </div>
+      <section className="stack">
+        <SectionHeader
+          title="Personal records"
+          count={filteredPrs.length}
+          action={
+            <div className="gym-toolbar__chips">
+              <Select
+                aria-label="Sort personal records"
+                value={prSort}
+                onChange={(e) => setPrSort(e.target.value as "1rm" | "weight" | "name")}
+              >
+                <option value="1rm">Sort by est. 1RM</option>
+                <option value="weight">Sort by heaviest</option>
+                <option value="name">Sort A to Z</option>
+              </Select>
+              <Button variant="ghost" icon="sync" loading={prsLoading} onClick={onRefreshPrs}>
+                Refresh
+              </Button>
+            </div>
+          }
+        />
 
-          <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
-            <select
-              className="gym-select"
-              style={{ width: "auto", minHeight: "34px", padding: "4px 10px", fontSize: "0.75rem" }}
-              value={prSort}
-              onChange={(e) => setPrSort(e.target.value as "1rm" | "weight" | "name")}
-              aria-label="Sort personal records"
-            >
-              <option value="1rm">Sort: Est. 1RM</option>
-              <option value="weight">Sort: Peak Load</option>
-              <option value="name">Sort: A–Z</option>
-            </select>
-            <button
-              type="button"
-              className="gym-btn gym-btn-sm"
-              onClick={onRefreshPrs}
-              disabled={prsLoading}
-            >
-              {prsLoading ? "Syncing..." : "↻ Refresh"}
-            </button>
+        {prsLoading && prs.length === 0 ? (
+          <div className="gym-pr-grid" aria-busy="true">
+            <Skeleton height={140} />
+            <Skeleton height={140} />
           </div>
-        </div>
-
-        {filteredPrs.length === 0 ? (
-          <div className="gym-panel" style={{ textAlign: "center", color: "var(--ink-secondary)" }}>
-            No personal records match your filter yet. Complete sets in Active Session or Quick Log to populate PRs.
-          </div>
+        ) : filteredPrs.length === 0 ? (
+          <EmptyState
+            compact
+            icon="chart"
+            title="No records yet"
+            body="Finish a live workout or quick log a lift to start building records."
+          />
         ) : (
           <div className="gym-pr-grid">
             {filteredPrs.map((pr) => (
-              <ExerciseProgressionCard
-                key={pr.exercise_name}
-                pr={pr}
-                onOpenHistory={onOpenHistory}
-              />
+              <ExerciseProgressionCard key={pr.exercise_name} pr={pr} onOpenHistory={onOpenHistory} />
             ))}
           </div>
         )}
       </section>
 
-      {/* Date-Grouped Training Ledger */}
-      <section style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
-        <div>
-          <p className="eyebrow">TRAINING LOGS</p>
-          <h3>Session History ({groupedByDate.length} days)</h3>
-        </div>
+      <section className="stack">
+        <SectionHeader title="History" count={groupedByDate.length} />
 
         {groupedByDate.length === 0 ? (
-          <div className="gym-panel" style={{ textAlign: "center", color: "var(--ink-secondary)" }}>
-            No workout entries found for the current filter.
-          </div>
+          <EmptyState
+            compact
+            icon="dumbbell"
+            title="No workouts found"
+            body="Nothing matches the current filter."
+          />
         ) : (
-          <div style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
-            {groupedByDate.map(([dateKey, entries]) => {
-              const dayTonnage = entries.reduce((sum, w) => {
-                if (w.kind !== "strength") return sum;
-                return sum + (w.sets || 0) * (w.reps || 0) * (w.weight || 0);
-              }, 0);
-              const dayCardioMin = entries.reduce((sum, w) => {
-                if (w.kind !== "cardio") return sum;
-                return sum + (w.durationMinutes || 0);
-              }, 0);
+          groupedByDate.map(([dateKey, entries]) => {
+            const dayTonnage = entries.reduce((sum, w) => {
+              if (w.kind !== "strength") return sum;
+              return sum + (w.sets || 0) * (w.reps || 0) * (w.weight || 0);
+            }, 0);
+            const dayCardioMin = entries.reduce((sum, w) => {
+              if (w.kind !== "cardio") return sum;
+              return sum + (w.durationMinutes || 0);
+            }, 0);
 
-              return (
-                <div key={dateKey} className="gym-session-group">
-                  <div className="gym-session-group-head">
-                    <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
-                      <strong style={{ fontFamily: "var(--font-mono)", color: "var(--ink-pure)" }}>
-                        {dateKey}
-                      </strong>
-                      <span style={{ fontFamily: "var(--font-mono)", fontSize: "0.74rem", color: "var(--ink-secondary)" }}>
-                        {entries.length} {entries.length === 1 ? "entry" : "entries"}
-                      </span>
-                    </div>
-
-                    <div style={{ display: "flex", gap: "12px", fontFamily: "var(--font-mono)", fontSize: "0.75rem" }}>
-                      {dayTonnage > 0 && (
-                        <span style={{ color: "var(--volt-lime)" }}>
-                          Vol: <strong>{formatLoad(dayTonnage)}</strong>
-                        </span>
-                      )}
-                      {dayCardioMin > 0 && (
-                        <span style={{ color: "var(--chrono-cyan)" }}>
-                          Cardio: <strong>{dayCardioMin}m</strong>
-                        </span>
-                      )}
-                    </div>
-                  </div>
-
-                  <div className="gym-session-group-body">
-                    {entries.map((w, idx) => (
-                      <WorkoutRow
-                        key={w.id}
-                        workout={w}
-                        index={idx}
-                        onDelete={onDeleteWorkout}
-                      />
-                    ))}
-                  </div>
+            return (
+              <div key={dateKey} className="gym-day">
+                <div className="gym-day__head">
+                  <strong className="mono">{dateKey}</strong>
+                  <span className="muted">
+                    {entries.length} {entries.length === 1 ? "entry" : "entries"}
+                  </span>
+                  <span className="spacer" />
+                  {dayTonnage > 0 && <Badge tone="train">{formatLoad(dayTonnage)}</Badge>}
+                  {dayCardioMin > 0 && <Badge>{dayCardioMin} min cardio</Badge>}
                 </div>
-              );
-            })}
-          </div>
+                <div className="gym-day__body">
+                  {entries.map((w, idx) => (
+                    <WorkoutRow key={w.id} workout={w} index={idx} onDelete={onDeleteWorkout} />
+                  ))}
+                </div>
+              </div>
+            );
+          })
         )}
       </section>
     </div>

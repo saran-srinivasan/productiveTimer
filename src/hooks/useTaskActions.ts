@@ -26,7 +26,7 @@ export const useTaskActions = ({
 }: UseTaskActionsParams) => {
   const [taskName, setTaskName] = useState("");
   const [taskTarget, setTaskTarget] = useState(45);
-  const [taskColor, setTaskColor] = useState("#ccff00");
+  const [taskColor, setTaskColor] = useState("#4D8DFF");
   const [note, setNote] = useState("");
   const [selectedActionTaskId, setSelectedActionTaskId] = useState<string | null>(null);
 

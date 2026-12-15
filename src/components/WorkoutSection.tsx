@@ -1,5 +1,6 @@
 import React, { FormEvent, useState } from "react";
 import { formatLoad } from "../utils/format";
+import { StatTile, Tabs, useConfirm, useToast } from "./ui";
 import { WorkoutEntry, WorkoutKind, WorkoutStats } from "../types/ledger";
 import { useWorkoutRoutine } from "../hooks/useWorkoutRoutine";
 import { useLedgerContext } from "../context/LedgerContext";
@@ -14,6 +15,8 @@ import { BodyWeightView } from "./fitness/BodyWeightView";
 import { ExerciseHistoryModal } from "./fitness/ExerciseHistoryModal";
 import { QuickLogModal } from "./fitness/QuickLogModal";
 import { useBodyWeight } from "../hooks/useBodyWeight";
+
+type TrainingTab = "active" | "routines" | "history" | "weight";
 
 export interface SetDetail {
   id: string;
@@ -73,8 +76,10 @@ export function WorkoutSection({
   const { soundEnabled } = useLedgerContext();
   const { isAuthenticated } = useAuth();
   const routine = useWorkoutRoutine(soundEnabled);
+  const toast = useToast();
+  const confirm = useConfirm();
 
-  const [activeTab, setActiveTab] = useState<"active" | "routines" | "history" | "weight">("active");
+  const [activeTab, setActiveTab] = useState<TrainingTab>("active");
   const [activeHistoryExercise, setActiveHistoryExercise] = useState<string | null>(null);
   const [showQuickLog, setShowQuickLog] = useState(false);
 
@@ -87,6 +92,7 @@ export function WorkoutSection({
     recentWorkouts,
     onSessionCompleted: (completedSession) => {
       prsHook.refreshPrs();
+      toast.success("Workout saved.");
       if (addWorkoutEntries && completedSession.exercises.length > 0) {
         const batch: BatchWorkoutEntryInput[] = [];
         for (const ex of completedSession.exercises) {
@@ -116,95 +122,57 @@ export function WorkoutSection({
     },
   });
 
+  const handleDeleteWorkout = async (id: string) => {
+    const ok = await confirm({
+      title: "Delete this entry?",
+      body: "It will be removed from your training history.",
+      confirmLabel: "Delete",
+      tone: "danger",
+    });
+    if (!ok) return;
+    deleteWorkout(id);
+    toast.success("Entry deleted.");
+  };
+
+  const handleAddWorkout = (e: FormEvent) => {
+    addWorkout(e);
+    toast.success("Workout logged.");
+  };
+
+  const handleTabChange = (next: TrainingTab) => {
+    setActiveTab(next);
+    if (next === "history") prsHook.refreshPrs();
+  };
+
   return (
-    <section className="workout-section gym-shell">
-      {/* Header & Unified Scoreboard */}
-      <div className="gym-header">
-        <div className="gym-header-title-block">
-          <p className="eyebrow">TRN.03 // IRON &amp; VELOCITY LEDGER</p>
-          <h2>Gym &amp; Training Pulse</h2>
+    <div className="gym-shell">
+      {activeTab === "history" && (
+        <div className="gym-stats">
+          <StatTile pillar="train" label="Volume today" value={formatLoad(workoutStats.todayStrengthVolume)} />
+          <StatTile
+            pillar="train"
+            label="Top load today"
+            value={workoutStats.todayMaxWeight ? `${workoutStats.todayMaxWeight} kg` : "0 kg"}
+          />
+          <StatTile pillar="train" label="Cardio today" value={`${workoutStats.todayCardioMinutes} min`} />
+          <StatTile pillar="train" label="Entries this week" value={workoutStats.weekEntries} />
         </div>
+      )}
 
-        <div className="gym-header-right">
-          <div className="gym-scoreboard">
-            <div className="gym-stat-pill is-accent" title="Total tonnage lifted today">
-              <span>Today Tonnage</span>
-              <strong>{formatLoad(workoutStats.todayStrengthVolume)}</strong>
-            </div>
-            <div className="gym-stat-pill" title="Heaviest load lifted today">
-              <span>Top Load</span>
-              <strong>{workoutStats.todayMaxWeight ? `${workoutStats.todayMaxWeight} kg` : "0 kg"}</strong>
-            </div>
-            <div className="gym-stat-pill is-cyan" title="Cardio minutes logged today">
-              <span>Today Cardio</span>
-              <strong>{workoutStats.todayCardioMinutes}m</strong>
-            </div>
-            <div className="gym-stat-pill is-orange" title="Total entries logged this week">
-              <span>Week Entries</span>
-              <strong>{workoutStats.weekEntries}</strong>
-            </div>
-          </div>
-        </div>
+      <div className="gym-nav">
+        <Tabs<TrainingTab>
+          label="Training views"
+          value={activeTab}
+          onChange={handleTabChange}
+          items={[
+            { value: "active", label: sessionHook.activeSession ? "Live" : "Log" },
+            { value: "routines", label: "Routines" },
+            { value: "history", label: "History & PRs" },
+            { value: "weight", label: "Body weight" },
+          ]}
+        />
       </div>
 
-      {/* Navigation Tabs + Quick Log */}
-      <div className="gym-nav-bar">
-        <div className="gym-tabs" role="tablist" aria-label="Gym Ledger views">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === "active"}
-            className={`gym-tab-btn ${activeTab === "active" ? "is-active" : ""}`}
-            onClick={() => setActiveTab("active")}
-          >
-            {sessionHook.activeSession && <span className="gym-live-dot" />}
-            ⚡ Active Session
-          </button>
-
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === "routines"}
-            className={`gym-tab-btn ${activeTab === "routines" ? "is-active" : ""}`}
-            onClick={() => setActiveTab("routines")}
-          >
-            📐 Routines &amp; Splits
-          </button>
-
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === "history"}
-            className={`gym-tab-btn ${activeTab === "history" ? "is-active" : ""}`}
-            onClick={() => {
-              setActiveTab("history");
-              prsHook.refreshPrs();
-            }}
-          >
-            🏆 History &amp; PRs
-          </button>
-
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === "weight"}
-            className={`gym-tab-btn ${activeTab === "weight" ? "is-active" : ""}`}
-            onClick={() => setActiveTab("weight")}
-          >
-            ⚖️ Body Weight
-          </button>
-        </div>
-
-        <button
-          type="button"
-          className="gym-btn gym-btn-orange"
-          onClick={() => setShowQuickLog(true)}
-        >
-          + Quick Log
-        </button>
-      </div>
-
-      {/* Tab Content */}
       {activeTab === "active" && (
         <ActiveSessionView
           activeSession={sessionHook.activeSession}
@@ -228,6 +196,8 @@ export function WorkoutSection({
           onOpenHistory={(ex) => setActiveHistoryExercise(ex)}
           onOpenQuickLog={() => setShowQuickLog(true)}
           onGoToRoutines={() => setActiveTab("routines")}
+          onGoToHistory={() => handleTabChange("history")}
+          prs={prsHook.prs}
         />
       )}
 
@@ -260,7 +230,7 @@ export function WorkoutSection({
           prsLoading={prsHook.loading}
           onRefreshPrs={prsHook.refreshPrs}
           recentWorkouts={recentWorkouts}
-          onDeleteWorkout={deleteWorkout}
+          onDeleteWorkout={handleDeleteWorkout}
           onOpenHistory={(ex) => setActiveHistoryExercise(ex)}
           onOpenQuickLog={() => setShowQuickLog(true)}
         />
@@ -280,7 +250,6 @@ export function WorkoutSection({
         />
       )}
 
-      {/* Modals */}
       {activeHistoryExercise && (
         <ExerciseHistoryModal
           exerciseName={activeHistoryExercise}
@@ -292,9 +261,9 @@ export function WorkoutSection({
       <QuickLogModal
         isOpen={showQuickLog}
         onClose={() => setShowQuickLog(false)}
-        addWorkout={addWorkout}
+        addWorkout={handleAddWorkout}
         workoutForm={workoutForm}
       />
-    </section>
+    </div>
   );
 }

@@ -1,377 +1,203 @@
 import React, { useState, useEffect } from "react";
 import { fetchWeeklyReviewApi } from "../../apiClient";
-import { WeeklyReviewSummaryDto } from "../../types/api";
+import { DailyReviewDto, WeeklyReviewSummaryDto } from "../../types/api";
+import { Button, Card, EmptyState, IconButton, Skeleton, StatTile } from "../ui";
+import { formatYearMonthDay, parseTimestamp } from "../../utils/date";
 
 interface WeeklyReviewViewProps {
   isOpen: boolean;
-  onClose: () => void;
+  /** Kept for API compatibility; the view is now rendered in-page. */
+  onClose?: () => void;
+  /** Open the daily review editor for a given YYYY-MM-DD day. */
+  onEditDay?: (date: string) => void;
+  /** Change to force a reload (e.g. after saving a daily review). */
+  refreshKey?: number;
 }
 
-export const WeeklyReviewView: React.FC<WeeklyReviewViewProps> = ({
-  isOpen,
-  onClose,
-}) => {
-  // Compute start of current week (Monday)
-  const getStartOfWeek = (d: Date): string => {
-    const date = new Date(d);
-    const day = date.getDay();
-    const diff = date.getDate() - day + (day === 0 ? -6 : 1); // Adjust for Sunday
-    date.setDate(diff);
-    return date.toISOString().split("T")[0];
-  };
+// Start of week (Monday) as a local day key.
+const getStartOfWeek = (d: Date): string => {
+  const date = new Date(d);
+  const day = date.getDay();
+  const diff = date.getDate() - day + (day === 0 ? -6 : 1);
+  date.setDate(diff);
+  return formatYearMonthDay(date);
+};
 
+const longDate = (key: string): string => {
+  const d = new Date(key + "T00:00:00Z");
+  if (isNaN(d.getTime())) return key;
+  return d.toLocaleDateString("en-US", { weekday: "long", month: "short", day: "numeric", timeZone: "UTC" });
+};
+
+const rangeLabel = (start: string, end: string): string => {
+  const fmt = (k: string) => {
+    const d = new Date(k + "T00:00:00Z");
+    return isNaN(d.getTime()) ? k : d.toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+  };
+  return `${fmt(start)} to ${fmt(end)}`;
+};
+
+// ISO-8601 week number of a day key.
+const isoWeek = (key: string): number => {
+  const d = parseTimestamp(key);
+  if (isNaN(d.getTime())) return 0;
+  const t = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()));
+  const dayNum = t.getUTCDay() || 7;
+  t.setUTCDate(t.getUTCDate() + 4 - dayNum);
+  const yearStart = new Date(Date.UTC(t.getUTCFullYear(), 0, 1));
+  return Math.ceil(((t.getTime() - yearStart.getTime()) / 86400000 + 1) / 7);
+};
+
+const average = (items: DailyReviewDto[], pick: (r: DailyReviewDto) => number | null | undefined): string => {
+  const vals = items.map(pick).filter((v): v is number => typeof v === "number" && v > 0);
+  if (!vals.length) return "-";
+  return (vals.reduce((a, b) => a + b, 0) / vals.length).toFixed(1);
+};
+
+export const WeeklyReviewView: React.FC<WeeklyReviewViewProps> = ({ isOpen, onEditDay, refreshKey = 0 }) => {
   const [startDate, setStartDate] = useState<string>(() => getStartOfWeek(new Date()));
   const [summary, setSummary] = useState<WeeklyReviewSummaryDto | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
+  const [retry, setRetry] = useState<number>(0);
 
   useEffect(() => {
     if (!isOpen) return;
+    let cancelled = false;
 
     const loadWeekly = async () => {
       try {
         setLoading(true);
         setError(null);
         const data = await fetchWeeklyReviewApi(startDate);
-        setSummary(data);
+        if (!cancelled) setSummary(data);
       } catch (err: any) {
-        setError(err.message || "Failed to load weekly synthesis");
+        if (!cancelled) setError(err.message || "Failed to load weekly review");
       } finally {
-        setLoading(false);
+        if (!cancelled) setLoading(false);
       }
     };
 
     loadWeekly();
-  }, [isOpen, startDate]);
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, startDate, refreshKey, retry]);
 
   if (!isOpen) return null;
 
   const handleShiftWeek = (weeks: number) => {
-    const d = new Date(startDate);
+    const d = parseTimestamp(startDate);
     d.setDate(d.getDate() + weeks * 7);
-    setStartDate(d.toISOString().split("T")[0]);
+    setStartDate(formatYearMonthDay(d));
   };
 
   const totalFocusHours = summary ? Math.floor(summary.total_focus_seconds / 3600) : 0;
-  const totalFocusMins = summary
-    ? Math.floor((summary.total_focus_seconds % 3600) / 60)
-    : 0;
+  const totalFocusMins = summary ? Math.floor((summary.total_focus_seconds % 3600) / 60) : 0;
 
   return (
-    <div
-      style={{
-        position: "fixed",
-        top: 0,
-        left: 0,
-        right: 0,
-        bottom: 0,
-        backgroundColor: "rgba(0, 0, 0, 0.8)",
-        backdropFilter: "blur(6px)",
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "center",
-        zIndex: 1100,
-        padding: "16px",
-      }}
-      onClick={onClose}
-    >
-      <div
-        style={{
-          background: "var(--panel-module)",
-          border: "2px solid var(--phosphor-amber)",
-          borderRadius: "8px",
-          width: "100%",
-          maxWidth: "760px",
-          padding: "24px",
-          boxShadow: "0 12px 40px rgba(0,0,0,0.85)",
-          maxHeight: "90vh",
-          overflowY: "auto",
-        }}
-        onClick={(e) => e.stopPropagation()}
-      >
-        {/* Header */}
-        <div
-          style={{
-            display: "flex",
-            justifyContent: "space-between",
-            alignItems: "center",
-            marginBottom: "20px",
-            borderBottom: "1px solid var(--milled-border)",
-            paddingBottom: "14px",
-            flexWrap: "wrap",
-            gap: "12px",
-          }}
-        >
-          <div>
-            <span
-              style={{
-                fontFamily: "var(--font-mono)",
-                fontSize: "10px",
-                background: "var(--phosphor-amber)",
-                color: "#000",
-                fontWeight: "900",
-                padding: "2px 6px",
-                borderRadius: "3px",
-              }}
-            >
-              RETROSPECTIVE PROTOCOL
-            </span>
-            <h3 style={{ margin: "4px 0 0 0", fontSize: "18px", fontWeight: "800", color: "var(--fore-primary)" }}>
-              WEEKLY EXECUTIVE SYNTHESIS
-            </h3>
-          </div>
-
-          {/* Week Selector */}
-          <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-            <button
-              type="button"
-              onClick={() => handleShiftWeek(-1)}
-              style={{
-                background: "var(--chassis-bg)",
-                border: "1px solid var(--milled-border)",
-                color: "var(--fore-primary)",
-                borderRadius: "4px",
-                padding: "4px 8px",
-                fontFamily: "var(--font-mono)",
-                fontSize: "11px",
-                cursor: "pointer",
-              }}
-            >
-              ← PREV
-            </button>
-
-            <span style={{ fontFamily: "var(--font-mono)", fontSize: "12px", color: "var(--volt-lime)", fontWeight: "800" }}>
-              {summary ? `${summary.start_date} → ${summary.end_date}` : startDate}
-            </span>
-
-            <button
-              type="button"
-              onClick={() => handleShiftWeek(1)}
-              style={{
-                background: "var(--chassis-bg)",
-                border: "1px solid var(--milled-border)",
-                color: "var(--fore-primary)",
-                borderRadius: "4px",
-                padding: "4px 8px",
-                fontFamily: "var(--font-mono)",
-                fontSize: "11px",
-                cursor: "pointer",
-              }}
-            >
-              NEXT →
-            </button>
-
-            <button
-              type="button"
-              onClick={onClose}
-              style={{
-                background: "transparent",
-                border: "none",
-                color: "var(--fore-muted)",
-                fontSize: "18px",
-                cursor: "pointer",
-                marginLeft: "8px",
-              }}
-            >
-              ✕
-            </button>
+    <article className="review-week">
+      <header className="review-week__bar">
+        <IconButton icon="chevron-left" label="Previous week" onClick={() => handleShiftWeek(-1)} />
+        <div className="review-week__range">
+          <span className="review-week__num num" aria-hidden="true">{isoWeek(startDate)}</span>
+          <div className="review-week__text">
+            <span className="review-week__kicker">Week {isoWeek(startDate)}</span>
+            <h2 className="review-week__title display">{summary ? rangeLabel(summary.start_date, summary.end_date) : startDate}</h2>
           </div>
         </div>
+        <IconButton icon="chevron-right" label="Next week" onClick={() => handleShiftWeek(1)} />
+        <Button size="sm" variant="secondary" onClick={() => setStartDate(getStartOfWeek(new Date()))}>This week</Button>
+      </header>
 
-        {loading ? (
-          <div style={{ textAlign: "center", padding: "48px", color: "var(--fore-muted)", fontFamily: "var(--font-mono)" }}>
-            [ SYNTHESIZING WEEKLY METRICS & ARTIFACTS... ]
-          </div>
-        ) : error ? (
-          <div style={{ textAlign: "center", padding: "48px", color: "var(--hazard-orange)", fontFamily: "var(--font-mono)" }}>
-            ERROR: {error}
-          </div>
-        ) : summary ? (
-          <div>
-            {/* KPI Summary Grid */}
-            <div
-              style={{
-                display: "grid",
-                gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))",
-                gap: "12px",
-                marginBottom: "24px",
-              }}
-            >
-              <div
-                style={{
-                  background: "var(--chassis-bg)",
-                  border: "1px solid var(--milled-border)",
-                  borderRadius: "6px",
-                  padding: "12px 14px",
-                }}
-              >
-                <div style={{ fontSize: "10px", color: "var(--fore-muted)", fontFamily: "var(--font-mono)" }}>
-                  TOTAL FOCUS
-                </div>
-                <div style={{ fontSize: "20px", fontWeight: "900", color: "var(--volt-lime)", marginTop: "2px" }}>
-                  {totalFocusHours}h {totalFocusMins}m
-                </div>
-              </div>
-
-              <div
-                style={{
-                  background: "var(--chassis-bg)",
-                  border: "1px solid var(--milled-border)",
-                  borderRadius: "6px",
-                  padding: "12px 14px",
-                }}
-              >
-                <div style={{ fontSize: "10px", color: "var(--fore-muted)", fontFamily: "var(--font-mono)" }}>
-                  TASKS CLOSED
-                </div>
-                <div style={{ fontSize: "20px", fontWeight: "900", color: "var(--signal-green)", marginTop: "2px" }}>
-                  {summary.completed_tasks_count}
-                </div>
-              </div>
-
-              <div
-                style={{
-                  background: "var(--chassis-bg)",
-                  border: "1px solid var(--milled-border)",
-                  borderRadius: "6px",
-                  padding: "12px 14px",
-                }}
-              >
-                <div style={{ fontSize: "10px", color: "var(--fore-muted)", fontFamily: "var(--font-mono)" }}>
-                  GYM SESSIONS
-                </div>
-                <div style={{ fontSize: "20px", fontWeight: "900", color: "var(--hazard-orange)", marginTop: "2px" }}>
-                  {summary.workout_count}
-                </div>
-              </div>
-
-              <div
-                style={{
-                  background: "var(--chassis-bg)",
-                  border: "1px solid var(--milled-border)",
-                  borderRadius: "6px",
-                  padding: "12px 14px",
-                }}
-              >
-                <div style={{ fontSize: "10px", color: "var(--fore-muted)", fontFamily: "var(--font-mono)" }}>
-                  TRAINING VOLUME
-                </div>
-                <div style={{ fontSize: "20px", fontWeight: "900", color: "var(--amber-gold, #f59e0b)", marginTop: "2px" }}>
-                  {(summary.total_workout_volume || 0).toLocaleString()} kg
-                </div>
-              </div>
-
-              <div
-                style={{
-                  background: "var(--chassis-bg)",
-                  border: "1px solid var(--milled-border)",
-                  borderRadius: "6px",
-                  padding: "12px 14px",
-                }}
-              >
-                <div style={{ fontSize: "10px", color: "var(--fore-muted)", fontFamily: "var(--font-mono)" }}>
-                  HABIT ADHERENCE
-                </div>
-                <div style={{ fontSize: "20px", fontWeight: "900", color: "var(--chrono-cyan)", marginTop: "2px" }}>
-                  {Math.round(summary.habit_completion_rate * 100)}%
-                </div>
-              </div>
+      {loading ? (
+        <div className="stack" aria-busy="true" aria-label="Loading weekly review">
+          <Skeleton height={84} />
+          <Skeleton height={140} />
+        </div>
+      ) : error ? (
+        <EmptyState
+          icon="cloud-off"
+          title="Weekly review unavailable"
+          body={error}
+          action={<Button onClick={() => setRetry((n) => n + 1)}>Try again</Button>}
+        />
+      ) : summary ? (
+        <>
+          <section className="review-section">
+            <h3 className="review-section__title display">The week in numbers</h3>
+            <div className="review-numbers">
+              <StatTile label="Focus time" value={`${totalFocusHours}h ${totalFocusMins}m`} pillar="focus" />
+              <StatTile label="Tasks closed" value={summary.completed_tasks_count} pillar="plan" />
+              <StatTile label="Workouts" value={summary.workout_count} pillar="train" />
+              <StatTile
+                label="Training volume"
+                value={`${(summary.total_workout_volume || 0).toLocaleString()} kg`}
+                pillar="train"
+              />
+              <StatTile label="Habit adherence" value={`${Math.round(summary.habit_completion_rate * 100)}%`} pillar="habit" />
+              <StatTile
+                label="Reviews written"
+                value={`${summary.daily_reviews.length}/7`}
+                pillar="habit"
+                hint={`Energy ${average(summary.daily_reviews, (r) => r.energy_rating)} / Focus ${average(summary.daily_reviews, (r) => r.focus_rating)}`}
+              />
             </div>
+          </section>
 
-            {/* Daily Review Logs Timeline */}
-            <div>
-              <h4
-                style={{
-                  margin: "0 0 12px 0",
-                  fontSize: "13px",
-                  fontFamily: "var(--font-mono)",
-                  color: "var(--fore-muted)",
-                  textTransform: "uppercase",
-                }}
-              >
-                [ ARCHIVED DAILY REFLECTIONS ({summary.daily_reviews.length} LOGS) ]
-              </h4>
-
-              {summary.daily_reviews.length === 0 ? (
-                <div
-                  style={{
-                    padding: "24px",
-                    background: "rgba(0,0,0,0.2)",
-                    borderRadius: "6px",
-                    textAlign: "center",
-                    color: "var(--fore-muted)",
-                    fontSize: "12px",
-                  }}
-                >
-                  No daily review entries recorded for this 7-day window. Complete daily reviews to populate this retrospective.
-                </div>
-              ) : (
-                <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
-                  {summary.daily_reviews.map((rev) => (
-                    <div
-                      key={rev.id}
-                      style={{
-                        background: "var(--chassis-bg)",
-                        border: "1px solid var(--milled-border)",
-                        borderRadius: "6px",
-                        padding: "14px",
-                      }}
-                    >
-                      <div
-                        style={{
-                          display: "flex",
-                          justifyContent: "space-between",
-                          alignItems: "center",
-                          marginBottom: "8px",
-                          borderBottom: "1px solid rgba(255,255,255,0.06)",
-                          paddingBottom: "6px",
-                        }}
-                      >
-                        <span style={{ fontFamily: "var(--font-mono)", fontWeight: "800", color: "var(--fore-primary)", fontSize: "12px" }}>
-                          📅 {rev.review_date}
-                        </span>
-                        <div style={{ display: "flex", gap: "10px", fontSize: "11px", fontFamily: "var(--font-mono)" }}>
-                          {rev.energy_rating && (
-                            <span style={{ color: "var(--volt-lime)" }}>
-                              ENERGY: {rev.energy_rating}/5
-                            </span>
-                          )}
-                          {rev.focus_rating && (
-                            <span style={{ color: "var(--chrono-cyan)" }}>
-                              FOCUS: {rev.focus_rating}/5
-                            </span>
-                          )}
-                        </div>
+          <section className="review-section">
+            <h3 className="review-section__title display">Daily reflections</h3>
+            {summary.daily_reviews.length === 0 ? (
+              <EmptyState
+                compact
+                icon="book"
+                title="No reviews this week"
+                body="Write a daily review and it will appear here as part of your weekly retrospective."
+                action={
+                  onEditDay ? (
+                    <Button variant="primary" onClick={() => onEditDay(summary.end_date)}>Write a review</Button>
+                  ) : undefined
+                }
+              />
+            ) : (
+              <div className="review-entries">
+                {summary.daily_reviews.map((rev) => (
+                  <Card key={rev.id} className="review-entry" as="article">
+                    <header className="review-entry__head">
+                      <h4 className="review-entry__date display">{longDate(rev.review_date)}</h4>
+                      <div className="review-entry__ratings">
+                        {rev.energy_rating ? <span className="review-entry__pill review-entry__pill--energy">Energy <b className="num">{rev.energy_rating}</b>/5</span> : null}
+                        {rev.focus_rating ? <span className="review-entry__pill review-entry__pill--focus">Focus <b className="num">{rev.focus_rating}</b>/5</span> : null}
+                        {onEditDay ? (
+                          <IconButton size="sm" icon="edit" label={`Edit review for ${rev.review_date}`} onClick={() => onEditDay(rev.review_date)} />
+                        ) : null}
                       </div>
-
-                      {rev.accomplishments && (
-                        <div style={{ fontSize: "12px", marginBottom: "6px" }}>
-                          <strong style={{ color: "var(--signal-green)" }}>Accomplishments: </strong>
-                          <span style={{ color: "var(--fore-primary)" }}>{rev.accomplishments}</span>
-                        </div>
-                      )}
-
-                      {rev.blockers && (
-                        <div style={{ fontSize: "12px", marginBottom: "6px" }}>
-                          <strong style={{ color: "var(--hazard-orange)" }}>Blockers: </strong>
-                          <span style={{ color: "var(--fore-primary)" }}>{rev.blockers}</span>
-                        </div>
-                      )}
-
-                      {rev.reflection && (
-                        <div style={{ fontSize: "12px" }}>
-                          <strong style={{ color: "var(--chrono-cyan)" }}>Reflection: </strong>
-                          <span style={{ color: "var(--fore-primary)" }}>{rev.reflection}</span>
-                        </div>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          </div>
-        ) : null}
-      </div>
-    </div>
+                    </header>
+                    {rev.accomplishments && (
+                      <div className="review-entry__block">
+                        <h5 className="review-entry__label">Got done</h5>
+                        <p>{rev.accomplishments}</p>
+                      </div>
+                    )}
+                    {rev.blockers && (
+                      <div className="review-entry__block">
+                        <h5 className="review-entry__label">In the way</h5>
+                        <p>{rev.blockers}</p>
+                      </div>
+                    )}
+                    {rev.reflection && (
+                      <div className="review-entry__block">
+                        <h5 className="review-entry__label">Reflection</h5>
+                        <p>{rev.reflection}</p>
+                      </div>
+                    )}
+                  </Card>
+                ))}
+              </div>
+            )}
+          </section>
+        </>
+      ) : null}
+    </article>
   );
 };

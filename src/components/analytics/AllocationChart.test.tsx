@@ -38,17 +38,17 @@ describe("<AllocationChart />", () => {
     expect(screen.getByText("Rust Backend")).toBeDefined();
 
     // Switch to Lane tab
-    const laneBtn = screen.getByText("Lane");
+    const laneBtn = screen.getByRole("tab", { name: "Lane" });
     fireEvent.click(laneBtn);
     expect(screen.getByText("Deep Coding")).toBeDefined();
 
     // Switch to Goal tab
-    const goalBtn = screen.getByText("Goal");
+    const goalBtn = screen.getByRole("tab", { name: "Goal" });
     fireEvent.click(goalBtn);
     expect(screen.getByText("Launch V1")).toBeDefined();
 
     // Switch to Time-of-Day tab
-    const todBtn = screen.getByText("Time-of-Day");
+    const todBtn = screen.getByRole("tab", { name: "Time-of-Day" });
     fireEvent.click(todBtn);
     expect(screen.getByText("Morning (05:00 - 12:00)")).toBeDefined();
   });

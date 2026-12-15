@@ -42,8 +42,8 @@ describe("<RestTimer />", () => {
       />,
     );
 
-    expect(screen.getByText("00:00:45")).toBeInTheDocument();
-    expect(screen.getByText(/00:01:30/)).toBeInTheDocument();
+    expect(screen.getByText("00:45")).toBeInTheDocument();
+    expect(screen.getByText(/01:30/)).toBeInTheDocument();
 
     const add15Btn = screen.getByTitle("Add 15 seconds");
     fireEvent.click(add15Btn);
@@ -81,7 +81,7 @@ describe("<ExerciseProgressionCard />", () => {
     expect(screen.getByText("112.5 kg")).toBeInTheDocument();
     expect(screen.getByText("8 reps")).toBeInTheDocument();
 
-    const trendBtn = screen.getByText("Trend 📈");
+    const trendBtn = screen.getByRole("button", { name: /Trend/ });
     fireEvent.click(trendBtn);
     expect(handleOpenHistory).toHaveBeenCalledWith("Barbell Bench Press");
   });

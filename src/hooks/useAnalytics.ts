@@ -1,5 +1,6 @@
 import { useMemo } from "react";
 import { FocusSession, FocusTask } from "../types/ledger";
+import { addDaysKey, parseTimestamp, todayKey } from "../utils/date";
 import {
   ActionTaskDto,
   ProjectSummaryDto,
@@ -79,16 +80,12 @@ export function useAnalytics({
 }: UseAnalyticsParams): AnalyticsData {
   return useMemo(() => {
     // 1. Filter sessions by date range
-    const now = new Date();
-    const cutoffDate = new Date();
-    if (timeRange === "7d") {
-      cutoffDate.setDate(now.getDate() - 7);
-    } else if (timeRange === "30d") {
-      cutoffDate.setDate(now.getDate() - 30);
-    } else {
-      cutoffDate.setFullYear(2000); // all
-    }
-    const cutoffStr = cutoffDate.toISOString().split("T")[0];
+    const cutoffStr =
+      timeRange === "7d"
+        ? addDaysKey(todayKey(), -7)
+        : timeRange === "30d"
+          ? addDaysKey(todayKey(), -30)
+          : "2000-01-01"; // all
 
     const filteredSessions = sessions.filter(
       (s) => !s.date || s.date >= cutoffStr,
@@ -187,11 +184,8 @@ export function useAnalytics({
       let hour = 10; // default morning
       const ts = s.startedAt || s.endedAt;
       if (ts) {
-        try {
-          hour = new Date(ts).getHours();
-        } catch {
-          // ignore parsing error
-        }
+        const parsedHour = parseTimestamp(ts).getHours();
+        if (!Number.isNaN(parsedHour)) hour = parsedHour;
       }
       if (hour >= 5 && hour < 12) {
         todSeconds.morning += s.seconds;
@@ -329,7 +323,7 @@ export function useAnalytics({
         ? Math.round(((rescheduled + skipped) / totalBlocks) * 100)
         : 0;
 
-    const todayStr = new Date().toISOString().split("T")[0];
+    const todayStr = todayKey();
     const overdueCount = tasks.filter(
       (t) => t.status !== "completed" && t.status !== "archived" && t.due_at && t.due_at < todayStr,
     ).length;

@@ -1,5 +1,7 @@
 import React from "react";
 import { HabitWithHistoryDto } from "../../types/api";
+import { Icon, IconButton, cx } from "../ui";
+import { parseDayKey, todayKey } from "../../utils/date";
 
 interface HabitRowProps {
   habit: HabitWithHistoryDto;
@@ -9,176 +11,75 @@ interface HabitRowProps {
   onDelete: (id: string) => void;
 }
 
-export const HabitRow: React.FC<HabitRowProps> = ({
-  habit,
-  days,
-  onToggleDate,
-  onEdit,
-  onDelete,
-}) => {
+const dayLetter = (key: string) =>
+  parseDayKey(key).toLocaleDateString("en-US", { weekday: "narrow" });
+
+const scheduleLabel = (rule: string) => rule.charAt(0).toUpperCase() + rule.slice(1);
+
+export const HabitRow: React.FC<HabitRowProps> = ({ habit, days, onToggleDate, onEdit, onDelete }) => {
   const completedSet = new Set(habit.recent_dates);
+  const today = todayKey();
+  const doneToday = completedSet.has(today);
+  const hits = days.filter((d) => completedSet.has(d)).length;
+  const pct = days.length > 0 ? Math.round((hits / days.length) * 100) : 0;
 
   return (
     <div
-      style={{
-        display: "grid",
-        gridTemplateColumns: "260px 1fr 120px 80px",
-        alignItems: "center",
-        padding: "12px 16px",
-        background: "var(--panel-module)",
-        border: "1px solid var(--milled-border)",
-        borderRadius: "6px",
-        gap: "16px",
-        transition: "all 0.2s ease",
-      }}
+      className={cx("habit-row", doneToday && "is-done-today")}
+      style={habit.color ? ({ "--habit-color": habit.color } as React.CSSProperties) : undefined}
     >
-      {/* Habit Info & Streak */}
-      <div style={{ display: "flex", alignItems: "center", gap: "10px", minWidth: 0 }}>
-        <div
-          style={{
-            width: "10px",
-            height: "10px",
-            borderRadius: "50%",
-            background: habit.color || "var(--signal-green)",
-            boxShadow: `0 0 6px ${habit.color || "var(--signal-green)"}`,
-            flexShrink: 0,
-          }}
-        />
-        <div style={{ flex: 1, minWidth: 0 }}>
-          <div
-            style={{
-              fontSize: "13px",
-              fontWeight: "700",
-              color: "var(--fore-primary)",
-              whiteSpace: "nowrap",
-              overflow: "hidden",
-              textOverflow: "ellipsis",
-            }}
-          >
-            {habit.name}
-          </div>
-          <div style={{ display: "flex", alignItems: "center", gap: "6px", marginTop: "2px" }}>
-            <span
-              style={{
-                fontFamily: "var(--font-mono)",
-                fontSize: "10px",
-                color: "var(--fore-muted)",
-                textTransform: "uppercase",
-              }}
-            >
-              {habit.schedule_rule}
+      <button
+        type="button"
+        className={cx("habit-row__check", doneToday && "is-checked")}
+        aria-pressed={doneToday}
+        aria-label={`${doneToday ? "Undo" : "Mark"} ${habit.name} for today`}
+        onClick={() => onToggleDate(habit.id, today)}
+      >
+        <Icon name="check" size={26} />
+      </button>
+
+      <div className="habit-row__info">
+        <span className="habit-row__name">{habit.name}</span>
+        <span className="habit-row__meta">
+          <span>{scheduleLabel(habit.schedule_rule)}</span>
+          {habit.current_streak > 0 && (
+            <span className="habit-row__streak" aria-label={`${habit.current_streak} day streak`}>
+              <Icon name="flame" size={16} />
+              <span className="habit-row__streak-num num">{habit.current_streak}</span>
             </span>
-            {habit.current_streak > 0 && (
-              <span
-                style={{
-                  fontFamily: "var(--font-mono)",
-                  fontSize: "10px",
-                  fontWeight: "800",
-                  color: "var(--hazard-orange)",
-                  background: "rgba(255, 87, 34, 0.15)",
-                  padding: "1px 5px",
-                  borderRadius: "3px",
-                }}
-              >
-                🔥 {habit.current_streak}D STREAK
-              </span>
-            )}
-          </div>
-        </div>
+          )}
+        </span>
       </div>
 
-      {/* 7-Day Matrix Toggles */}
-      <div
-        style={{
-          display: "grid",
-          gridTemplateColumns: `repeat(${days.length}, 1fr)`,
-          gap: "8px",
-          alignItems: "center",
-        }}
-      >
+      <div className="habit-row__strip" role="group" aria-label={`${habit.name}, last ${days.length} days`}>
         {days.map((date) => {
           const isDone = completedSet.has(date);
-          const isToday = date === new Date().toISOString().split("T")[0];
-
           return (
             <button
               key={date}
               type="button"
+              className={cx("habit-dot", isDone && "is-done", date === today && "is-today")}
+              aria-pressed={isDone}
               onClick={() => onToggleDate(habit.id, date)}
               title={`${habit.name} on ${date}: ${isDone ? "Completed" : "Not completed"}`}
-              style={{
-                height: "32px",
-                borderRadius: "4px",
-                border: isToday
-                  ? `2px solid ${isDone ? habit.color || "var(--signal-green)" : "var(--volt-lime)"}`
-                  : `1px solid ${isDone ? habit.color || "var(--signal-green)" : "var(--milled-border)"}`,
-                background: isDone
-                  ? habit.color || "var(--signal-green)"
-                  : "rgba(0, 0, 0, 0.3)",
-                color: isDone ? "#000" : "var(--fore-muted)",
-                fontWeight: "900",
-                fontSize: "12px",
-                cursor: "pointer",
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                transition: "all 0.15s ease",
-              }}
             >
-              {isDone ? "✓" : "·"}
+              <span className="habit-dot__day" aria-hidden="true">{dayLetter(date)}</span>
+              <span className="habit-dot__ring" aria-hidden="true">
+                {isDone && <Icon name="check" size={14} />}
+              </span>
             </button>
           );
         })}
       </div>
 
-      {/* Completion Stat */}
-      <div style={{ textAlign: "right", fontFamily: "var(--font-mono)", fontSize: "12px" }}>
-        <span style={{ color: "var(--fore-primary)", fontWeight: "800" }}>
-          {days.filter((d) => completedSet.has(d)).length}/{days.length}
-        </span>
-        <span style={{ color: "var(--fore-muted)", fontSize: "10px", marginLeft: "4px" }}>
-          (
-          {days.length > 0
-            ? Math.round((days.filter((d) => completedSet.has(d)).length / days.length) * 100)
-            : 0}
-          %)
-        </span>
+      <div className="habit-row__stat">
+        <span className="habit-row__hits num">{hits}/{days.length}</span>
+        <span className="habit-row__pct">{pct}%</span>
       </div>
 
-      {/* Action Buttons */}
-      <div style={{ display: "flex", justifyContent: "flex-end", gap: "6px" }}>
-        <button
-          type="button"
-          onClick={() => onEdit(habit)}
-          title="Edit Habit"
-          style={{
-            background: "transparent",
-            color: "var(--fore-muted)",
-            border: "1px solid var(--milled-border)",
-            borderRadius: "4px",
-            padding: "4px 8px",
-            fontSize: "11px",
-            fontFamily: "var(--font-mono)",
-            cursor: "pointer",
-          }}
-        >
-          EDIT
-        </button>
-        <button
-          type="button"
-          onClick={() => onDelete(habit.id)}
-          title="Delete Habit"
-          style={{
-            background: "transparent",
-            color: "var(--stamp-crimson)",
-            border: "none",
-            fontSize: "14px",
-            cursor: "pointer",
-            padding: "4px 6px",
-          }}
-        >
-          ✕
-        </button>
+      <div className="habit-row__actions">
+        <IconButton size="sm" icon="edit" label={`Edit ${habit.name}`} onClick={() => onEdit(habit)} />
+        <IconButton size="sm" icon="trash" variant="danger" label={`Delete ${habit.name}`} onClick={() => onDelete(habit.id)} />
       </div>
     </div>
   );

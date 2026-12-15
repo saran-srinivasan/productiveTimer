@@ -1,0 +1,145 @@
+/* Design tokens — Pulse system (DESIGN.md v2). Dark is the default; light via [data-theme="light"]. */
+:root {
+  color-scheme: dark;
+
+  --bg: #0a0a0f;
+  --surface: #14141c;
+  --surface-2: #1c1c27;
+  --surface-3: #262634;
+  --line: rgba(255, 255, 255, 0.08);
+  --line-strong: rgba(255, 255, 255, 0.16);
+  --ink: #f5f5f7;
+  --ink-2: #b4b4c3;
+  --ink-3: #8a8a9e; /* spec #7A7A8C lifted for AA contrast on surfaces */
+  --on-accent: #ffffff;
+
+  --train: #ff6a3d;
+  --focus: #4d8dff;
+  --habit: #2ee6a6;
+  --plan: #ffc93c;
+  --danger: #ff4d5e;
+  --success: #2ee6a6;
+  --accent: var(--train);
+
+  --grad-train: linear-gradient(135deg, #ff8a3d, #ff2e63);
+  --grad-focus: linear-gradient(135deg, #5ab0ff, #4d5bff);
+  --grad-habit: linear-gradient(135deg, #2ee6a6, #14b8d9);
+  --grad-plan: linear-gradient(135deg, #ffd54a, #ff9f1c);
+  --grad-accent: var(--grad-train);
+
+  --train-soft: rgba(255, 106, 61, 0.14);
+  --focus-soft: rgba(77, 141, 255, 0.14);
+  --habit-soft: rgba(46, 230, 166, 0.14);
+  --plan-soft: rgba(255, 201, 60, 0.14);
+  --danger-soft: rgba(255, 77, 94, 0.14);
+  --success-soft: rgba(46, 230, 166, 0.14);
+  --accent-soft: var(--train-soft);
+
+  --train-glow: rgba(255, 70, 80, 0.35);
+  --focus-glow: rgba(77, 110, 255, 0.35);
+  --habit-glow: rgba(30, 210, 190, 0.35);
+  --plan-glow: rgba(255, 170, 40, 0.35);
+  --accent-glow: var(--train-glow);
+
+  --glass: rgba(20, 20, 28, 0.78);
+  /* Near-opaque glass for functional bars that sit over busy content (tab bar, workout header, rest dock). */
+  --glass-solid: rgba(18, 18, 26, 0.94);
+  --highlight: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  --overlay: rgba(4, 4, 8, 0.66);
+  --shadow-1: 0 4px 16px rgba(0, 0, 0, 0.35), 0 1px 2px rgba(0, 0, 0, 0.4);
+  --shadow-2: 0 24px 64px rgba(0, 0, 0, 0.6), 0 2px 8px rgba(0, 0, 0, 0.4);
+  --wash-train: rgba(255, 90, 60, 0.1);
+  --wash-focus: rgba(77, 120, 255, 0.1);
+
+  --font-display: "Bricolage Grotesque", "Geist", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-body: "Geist", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-num: "Barlow Condensed", "Arial Narrow", "Helvetica Neue", system-ui, sans-serif;
+  --font-mono: "Geist Mono", ui-monospace, "SF Mono", Menlo, monospace;
+
+  /* Type scale: 12 / 13 / 15 / 17 / 20 / 24 / 32 / 44 / 64 / 96 */
+  --fs-xs: 12px;
+  --fs-sm: 13px;
+  --fs-base: 15px;
+  --fs-md: 17px;
+  --fs-lg: 20px;
+  --fs-xl: 24px;
+  --fs-2xl: 32px;
+  --fs-hero: 44px;
+  --fs-3xl: 64px;
+  --fs-timer: 96px;
+
+  /* 4px grid */
+  --s-1: 4px;
+  --s-2: 8px;
+  --s-3: 12px;
+  --s-4: 16px;
+  --s-5: 20px;
+  --s-6: 24px;
+  --s-8: 32px;
+  --s-10: 40px;
+  --s-12: 48px;
+
+  --r-sm: 10px;
+  --r-md: 14px;
+  --r-lg: 20px;
+  --r-xl: 28px;
+  --r-full: 9999px;
+
+  --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --dur-1: 120ms;
+  --dur-2: 200ms;
+  --dur-3: 320ms;
+
+  --sidebar-w: 248px;
+  --sidebar-w-collapsed: 72px;
+  --content-max: 1200px;
+  --tabbar-h: 64px;
+  --topbar-h: 52px;
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+}
+
+[data-theme="light"] {
+  color-scheme: light;
+
+  --bg: #f5f5f8;
+  --surface: #ffffff;
+  --surface-2: #eeeef3;
+  --surface-3: #e4e4ec;
+  --line: rgba(14, 14, 20, 0.08);
+  --line-strong: rgba(14, 14, 20, 0.16);
+  --ink: #0e0e14;
+  --ink-2: #4a4a5a;
+  --ink-3: #6c6c7c; /* spec #80808F darkened for AA contrast */
+
+  --train: #f0501e;
+  --focus: #2563eb;
+  --habit: #0fa572;
+  --plan: #c98a00;
+  --danger: #e11d48;
+  --success: #0fa572;
+
+  --train-soft: rgba(240, 80, 30, 0.1);
+  --focus-soft: rgba(37, 99, 235, 0.1);
+  --habit-soft: rgba(15, 165, 114, 0.12);
+  --plan-soft: rgba(201, 138, 0, 0.12);
+  --danger-soft: rgba(225, 29, 72, 0.1);
+  --success-soft: rgba(15, 165, 114, 0.12);
+
+  --train-glow: rgba(255, 60, 70, 0.28);
+  --focus-glow: rgba(60, 90, 255, 0.26);
+  --habit-glow: rgba(20, 180, 170, 0.26);
+  --plan-glow: rgba(255, 150, 30, 0.28);
+
+  --glass: rgba(255, 255, 255, 0.82);
+  --glass-solid: rgba(255, 255, 255, 0.95);
+  --highlight: inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  --overlay: rgba(14, 14, 20, 0.45);
+  --shadow-1: 0 4px 16px rgba(20, 20, 40, 0.08), 0 1px 2px rgba(20, 20, 40, 0.06);
+  --shadow-2: 0 24px 64px rgba(20, 20, 40, 0.22), 0 2px 8px rgba(20, 20, 40, 0.1);
+  --wash-train: rgba(255, 90, 60, 0.08);
+  --wash-focus: rgba(77, 120, 255, 0.08);
+}

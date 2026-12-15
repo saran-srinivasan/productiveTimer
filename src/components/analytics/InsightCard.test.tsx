@@ -26,7 +26,7 @@ describe("<InsightCard />", () => {
     expect(screen.getByText(/2 critical tasks past deadline/)).toBeDefined();
 
     // Click View Evidence
-    const evidenceBtn = screen.getByText("🔍 View Evidence");
+    const evidenceBtn = screen.getByText("View evidence");
     fireEvent.click(evidenceBtn);
 
     // Modal opens showing formula and supporting IDs

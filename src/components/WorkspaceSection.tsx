@@ -1,13 +1,8 @@
 import React, { FormEvent } from "react";
-import { DashboardSection } from "./DashboardSection";
 import { TasksSection } from "./TasksSection";
-import {
-  ActiveTimer,
-  FocusSession,
-  FocusStats,
-  FocusTask,
-  SyncState,
-} from "../types/ledger";
+import { LogRow } from "./LogRow";
+import { Card, EmptyState } from "./ui";
+import { ActiveTimer, FocusSession, FocusStats, FocusTask } from "../types/ledger";
 
 interface WorkspaceSectionProps {
   active: ActiveTimer | null;
@@ -16,7 +11,6 @@ interface WorkspaceSectionProps {
   recentSessions: { items: FocusSession[]; totalCount: number };
   startTask: (id: string, targetMinutes?: number | null) => void;
   stats: FocusStats;
-  syncState: SyncState;
   taskForm: {
     taskName: string;
     taskTarget: number;
@@ -35,12 +29,12 @@ export function WorkspaceSection({
   recentSessions,
   startTask,
   stats,
-  syncState,
   taskForm,
   tasks,
 }: WorkspaceSectionProps) {
+  const sessions = recentSessions.items ?? [];
   return (
-    <section className="workspace-grid">
+    <div className="focus-workspace">
       <TasksSection
         active={active}
         onCreateTask={createTask}
@@ -50,12 +44,19 @@ export function WorkspaceSection({
         taskForm={taskForm}
         tasks={tasks}
       />
-      <DashboardSection
-        recentSessions={recentSessions}
-        stats={stats}
-        syncState={syncState}
-        tasks={tasks}
-      />
-    </section>
+      <Card title="Recent sessions" pillar="focus" className="focus-recent">
+        {sessions.length ? (
+          <ul className="focus-log-list">
+            {sessions.map((session) => (
+              <li key={session.id}>
+                <LogRow session={session} task={tasks.find((t) => t.id === session.taskId)} />
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <EmptyState compact icon="clock" title="No sessions yet" body="Logged sessions will show up here." />
+        )}
+      </Card>
+    </div>
   );
 }

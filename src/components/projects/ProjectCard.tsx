@@ -1,5 +1,6 @@
 import React from "react";
 import { ProjectSummaryDto } from "../../types/api";
+import { ActivityRings, Badge, Button, Card, Icon, Tone } from "../ui";
 
 interface ProjectCardProps {
   project: ProjectSummaryDto;
@@ -8,196 +9,104 @@ interface ProjectCardProps {
   onStatusChange: (id: string, newStatus: "active" | "paused" | "completed" | "archived") => void;
 }
 
-export const ProjectCard: React.FC<ProjectCardProps> = ({
-  project,
-  onEdit,
-  onArchive,
-  onStatusChange,
-}) => {
-  const formatSeconds = (sec: number) => {
-    if (sec <= 0) return "0m";
-    const hours = Math.floor(sec / 3600);
-    const minutes = Math.floor((sec % 3600) / 60);
-    if (hours > 0) {
-      return `${hours}h ${minutes}m`;
-    }
-    return `${minutes}m`;
-  };
+const STATUS_TONE: Record<string, Tone> = {
+  active: "train",
+  paused: "habit",
+  completed: "plan",
+  archived: "neutral",
+};
 
-  const getStatusColor = (status: string) => {
-    switch (status) {
-      case "active":
-        return "var(--signal-green)";
-      case "paused":
-        return "var(--phosphor-amber)";
-      case "completed":
-        return "var(--chrono-cyan)";
-      case "archived":
-      default:
-        return "var(--ink-muted)";
-    }
-  };
+const formatSeconds = (sec: number) => {
+  if (sec <= 0) return "0m";
+  const hours = Math.floor(sec / 3600);
+  const minutes = Math.floor((sec % 3600) / 60);
+  return hours > 0 ? `${hours}h ${minutes}m` : `${minutes}m`;
+};
+
+/** Share of the start-to-target window that has elapsed (null without both dates). */
+const elapsedPct = (start?: string | null, target?: string | null): number | null => {
+  if (!start || !target) return null;
+  const s = new Date(`${start}T00:00:00`).getTime();
+  const t = new Date(`${target}T00:00:00`).getTime();
+  if (Number.isNaN(s) || Number.isNaN(t) || t <= s) return null;
+  return Math.max(0, Math.min(100, Math.round(((Date.now() - s) / (t - s)) * 100)));
+};
+
+export const ProjectCard: React.FC<ProjectCardProps> = ({ project, onEdit, onArchive, onStatusChange }) => {
+  const elapsed = elapsedPct(project.start_date, project.target_date);
+  const accent = project.color ? ({ "--c": project.color } as React.CSSProperties) : undefined;
 
   return (
-    <article
-      className="panel-module"
-      style={{
-        borderLeft: `4px solid ${project.color || "var(--volt-lime)"}`,
-        padding: "1.25rem",
-        display: "flex",
-        flexDirection: "column",
-        gap: "0.85rem",
-        borderRadius: "var(--radius-md)",
-        background: "var(--panel-module)",
-        borderTop: "1px solid var(--milled-border)",
-        borderRight: "1px solid var(--milled-border)",
-        borderBottom: "1px solid var(--milled-border)",
-        boxShadow: "var(--shadow-bevel)",
-      }}
-    >
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: "0.5rem" }}>
-        <div>
-          <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", marginBottom: "0.25rem" }}>
-            <span
-              style={{
-                display: "inline-block",
-                width: "10px",
-                height: "10px",
-                borderRadius: "50%",
-                background: project.color || "#3b82f6",
-                boxShadow: `0 0 8px ${project.color || "#3b82f6"}`,
-              }}
-            />
-            <h3
-              style={{
-                margin: 0,
-                fontSize: "1.1rem",
-                letterSpacing: "0.02em",
-                color: "var(--ink-pure)",
-              }}
-            >
-              {project.name}
-            </h3>
-          </div>
-          {project.description ? (
-            <p style={{ margin: 0, fontSize: "0.85rem", color: "var(--ink-secondary)", lineHeight: 1.4 }}>
-              {project.description}
-            </p>
-          ) : null}
-        </div>
-
-        <span
-          style={{
-            fontFamily: "var(--font-mono)",
-            fontSize: "0.7rem",
-            textTransform: "uppercase",
-            padding: "0.2rem 0.55rem",
-            borderRadius: "var(--radius-xs)",
-            fontWeight: 700,
-            color: getStatusColor(project.status),
-            background: "rgba(0, 0, 0, 0.4)",
-            border: `1px solid ${getStatusColor(project.status)}`,
-            letterSpacing: "0.06em",
-          }}
-        >
-          {project.status}
-        </span>
+    <Card as="article" className="proj-card" style={accent}>
+      <div className="proj-card__head">
+        <span className="proj-card__swatch" aria-hidden="true" />
+        <h3 className="proj-card__name">{project.name}</h3>
+        <Badge tone={STATUS_TONE[project.status] ?? "neutral"} dot>
+          {project.status.charAt(0).toUpperCase() + project.status.slice(1)}
+        </Badge>
       </div>
+      {project.description && <p className="proj-card__desc">{project.description}</p>}
 
-      {/* Metric badges */}
-      <div
-        style={{
-          display: "grid",
-          gridTemplateColumns: "1fr 1fr",
-          gap: "0.75rem",
-          background: "var(--panel-recessed)",
-          padding: "0.75rem",
-          borderRadius: "var(--radius-sm)",
-          border: "1px solid var(--milled-border)",
-        }}
-      >
+      <dl className="proj-card__stats">
         <div>
-          <span style={{ fontSize: "0.7rem", color: "var(--ink-muted)", textTransform: "uppercase", fontFamily: "var(--font-mono)" }}>
-            Total Focus
-          </span>
-          <div style={{ fontSize: "1.05rem", fontWeight: 700, color: "var(--volt-lime)", fontFamily: "var(--font-mono)" }}>
-            {formatSeconds(project.total_focus_seconds || 0)}
-          </div>
+          <dt>Focus time</dt>
+          <dd className="num">{formatSeconds(project.total_focus_seconds || 0)}</dd>
         </div>
         <div>
-          <span style={{ fontSize: "0.7rem", color: "var(--ink-muted)", textTransform: "uppercase", fontFamily: "var(--font-mono)" }}>
-            Tasks
-          </span>
-          <div style={{ fontSize: "1.05rem", fontWeight: 700, color: "var(--ink-primary)", fontFamily: "var(--font-mono)" }}>
-            {project.task_count || 0}
-          </div>
+          <dt>Linked tasks</dt>
+          <dd className="num">{project.task_count || 0}</dd>
         </div>
-      </div>
+      </dl>
 
-      {/* Dates row */}
       {(project.start_date || project.target_date) && (
-        <div style={{ display: "flex", gap: "1rem", fontSize: "0.75rem", color: "var(--ink-secondary)", fontFamily: "var(--font-mono)" }}>
-          {project.start_date && <span>START: {project.start_date}</span>}
-          {project.target_date && <span>TARGET: {project.target_date}</span>}
+        <div className="proj-card__timeline">
+          {elapsed !== null && (
+            <div className="proj-card__elapsed" role="img" aria-label={`${elapsed}% of the time to target date has elapsed`}>
+              <div aria-hidden="true">
+                <ActivityRings size={72} stroke={9} rings={[{ value: elapsed, max: 100, pillar: "plan", label: "Time elapsed" }]}>
+                  <span className="proj-card__elapsed-pct num">{elapsed}<small>%</small></span>
+                </ActivityRings>
+              </div>
+              <span className="proj-card__elapsed-label">of the timeline used</span>
+            </div>
+          )}
+          <div className="proj-card__dates mono">
+            <span>{project.start_date || "No start"}</span>
+            <Icon name="arrow-right" size={12} />
+            <span>{project.target_date || "No target"}</span>
+          </div>
         </div>
       )}
 
-      {/* Actions */}
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", paddingTop: "0.5rem", borderTop: "1px solid var(--milled-border)" }}>
-        <div style={{ display: "flex", gap: "0.4rem" }}>
+      <div className="proj-card__actions">
+        <div className="row row--wrap">
           {project.status !== "active" && (
-            <button
-              type="button"
-              className="btn btn-secondary"
-              style={{ fontSize: "0.75rem", padding: "0.25rem 0.5rem" }}
-              onClick={() => onStatusChange(project.id, "active")}
-            >
+            <Button size="sm" onClick={() => onStatusChange(project.id, "active")}>
               Resume
-            </button>
+            </Button>
           )}
           {project.status === "active" && (
-            <button
-              type="button"
-              className="btn btn-secondary"
-              style={{ fontSize: "0.75rem", padding: "0.25rem 0.5rem" }}
-              onClick={() => onStatusChange(project.id, "paused")}
-            >
+            <Button size="sm" icon="pause" onClick={() => onStatusChange(project.id, "paused")}>
               Pause
-            </button>
+            </Button>
           )}
           {project.status !== "completed" && (
-            <button
-              type="button"
-              className="btn btn-secondary"
-              style={{ fontSize: "0.75rem", padding: "0.25rem 0.5rem" }}
-              onClick={() => onStatusChange(project.id, "completed")}
-            >
+            <Button size="sm" icon="check" onClick={() => onStatusChange(project.id, "completed")}>
               Complete
-            </button>
+            </Button>
           )}
         </div>
-
-        <div style={{ display: "flex", gap: "0.4rem" }}>
-          <button
-            type="button"
-            className="btn btn-secondary"
-            style={{ fontSize: "0.75rem", padding: "0.25rem 0.5rem" }}
-            onClick={() => onEdit(project)}
-          >
+        <div className="row row--wrap">
+          <Button size="sm" variant="ghost" icon="edit" onClick={() => onEdit(project)}>
             Edit
-          </button>
+          </Button>
           {project.status !== "archived" && (
-            <button
-              type="button"
-              className="btn btn-danger"
-              style={{ fontSize: "0.75rem", padding: "0.25rem 0.5rem" }}
-              onClick={() => onArchive(project.id)}
-            >
+            <Button size="sm" variant="ghost" icon="trash" onClick={() => onArchive(project.id)}>
               Archive
-            </button>
+            </Button>
           )}
         </div>
       </div>
-    </article>
+    </Card>
   );
 };

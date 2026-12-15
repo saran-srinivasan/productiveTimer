@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { ExerciseProgressionDataDto, ExerciseHistoryPointDto } from "../../types/api";
 import { fetchExerciseProgressionApi } from "../../apiClient";
 import { WorkoutEntry } from "../../types/ledger";
+import { Button, EmptyState, Modal, Skeleton, Tabs } from "../ui";
 
 interface ExerciseHistoryModalProps {
   exerciseName: string;
@@ -106,141 +107,117 @@ export const ExerciseHistoryModal: React.FC<ExerciseHistoryModalProps> = ({
   const polylineStr = points.map((p) => `${p.x},${p.y}`).join(" ");
   const activePoint = selectedIdx !== null ? points[selectedIdx] : points[points.length - 1];
 
+  const fmt = (v: number | null | undefined, unit = "kg") => (v != null ? `${v} ${unit}` : "-");
+
   return (
-    <div className="gym-modal-backdrop" role="dialog" aria-modal="true" aria-label={`Progression for ${exerciseName}`}>
-      <div className="gym-modal-card">
-        <div className="gym-modal-head">
-          <div>
-            <p className="eyebrow" style={{ color: "var(--signal-green)" }}>
-              LONGITUDINAL PROGRESSION
-            </p>
-            <h3>📈 {exerciseName}</h3>
-          </div>
-          <button type="button" className="gym-icon-btn" onClick={onClose} aria-label="Close modal">
-            ✕
-          </button>
+    <Modal
+      open
+      onClose={onClose}
+      title={exerciseName}
+      description="Progression over time"
+      size="lg"
+      footer={
+        <Button variant="secondary" onClick={onClose}>
+          Close
+        </Button>
+      }
+    >
+      {loading ? (
+        <div className="stack" aria-busy="true" aria-label="Loading progression">
+          <Skeleton height={60} />
+          <Skeleton height={180} />
         </div>
-
-        <div className="gym-modal-body">
-          {loading ? (
-            <div style={{ padding: "36px 0", textAlign: "center", color: "var(--ink-secondary)" }}>
-              Loading progression telemetry...
-            </div>
-          ) : history.length === 0 ? (
-            <div style={{ padding: "36px 0", textAlign: "center", color: "var(--ink-secondary)" }}>
-              No historical sessions recorded for {exerciseName} yet.
-            </div>
-          ) : (
-            <>
-              {records && (
-                <div className="gym-pr-metrics" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(120px, 1fr))" }}>
-                  <div className="gym-pr-metric-box">
-                    <span>Peak Load</span>
-                    <strong style={{ color: "var(--signal-green)" }}>
-                      {records.heaviest_weight != null ? `${records.heaviest_weight} kg` : "—"}
-                    </strong>
-                  </div>
-                  <div className="gym-pr-metric-box">
-                    <span>Est. 1RM</span>
-                    <strong style={{ color: "var(--phosphor-amber)" }}>
-                      {records.estimated_1rm != null ? `${records.estimated_1rm.toFixed(1)} kg` : "—"}
-                    </strong>
-                  </div>
-                  <div className="gym-pr-metric-box">
-                    <span>Max Reps</span>
-                    <strong>{records.max_reps != null ? `${records.max_reps}` : "—"}</strong>
-                  </div>
-                </div>
-              )}
-
-              <div style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
-                {(
-                  [
-                    { id: "estimated_1rm", label: "Est. 1RM" },
-                    { id: "weight", label: "Weight (kg)" },
-                    { id: "volume", label: "Volume (kg)" },
-                  ] as const
-                ).map((m) => (
-                  <button
-                    key={m.id}
-                    type="button"
-                    className={`gym-btn gym-btn-sm ${activeMetric === m.id ? "gym-btn-primary" : ""}`}
-                    onClick={() => setActiveMetric(m.id)}
-                  >
-                    {m.label}
-                  </button>
-                ))}
+      ) : history.length === 0 ? (
+        <EmptyState compact icon="chart" title="No history yet" body={`No sessions recorded for ${exerciseName}.`} />
+      ) : (
+        <div className="stack">
+          {records && (
+            <dl className="gym-summary">
+              <div>
+                <dt>Heaviest</dt>
+                <dd className="mono">{fmt(records.heaviest_weight)}</dd>
               </div>
-
-              <div
-                style={{
-                  background: "var(--panel-recessed)",
-                  border: "1px solid var(--milled-border)",
-                  borderRadius: "var(--radius-sm)",
-                  padding: "12px",
-                }}
-              >
-                <svg
-                  viewBox={`0 0 ${chartWidth} ${chartHeight}`}
-                  style={{ width: "100%", height: "auto", display: "block" }}
-                >
-                  <line
-                    x1={paddingX}
-                    y1={chartHeight - paddingY}
-                    x2={chartWidth - paddingX}
-                    y2={chartHeight - paddingY}
-                    stroke="var(--milled-border)"
-                    strokeWidth="1"
-                  />
-                  {points.length > 1 && (
-                    <polyline
-                      fill="none"
-                      stroke="var(--volt-lime)"
-                      strokeWidth="2.5"
-                      points={polylineStr}
-                    />
-                  )}
-                  {points.map((p, idx) => (
-                    <circle
-                      key={`${p.pt.work_date}-${idx}`}
-                      cx={p.x}
-                      cy={p.y}
-                      r={activePoint === p ? 6 : 4}
-                      fill={activePoint === p ? "var(--hazard-orange)" : "var(--volt-lime)"}
-                      style={{ cursor: "pointer" }}
-                      onClick={() => setSelectedIdx(idx)}
-                    />
-                  ))}
-                </svg>
-
-                {activePoint && (
-                  <div
-                    style={{
-                      marginTop: "8px",
-                      display: "flex",
-                      justifyContent: "space-between",
-                      fontFamily: "var(--font-mono)",
-                      fontSize: "0.75rem",
-                      color: "var(--ink-secondary)",
-                    }}
-                  >
-                    <span>Date: <strong style={{ color: "var(--ink-pure)" }}>{activePoint.pt.work_date}</strong></span>
-                    <span>
-                      {activePoint.pt.weight}kg × {activePoint.pt.reps} · 1RM ~{activePoint.pt.estimated_1rm.toFixed(1)}kg
-                    </span>
-                  </div>
-                )}
+              <div>
+                <dt>Est. 1RM</dt>
+                <dd className="mono">{records.estimated_1rm != null ? `${records.estimated_1rm.toFixed(1)} kg` : "-"}</dd>
               </div>
-            </>
+              <div>
+                <dt>Most reps</dt>
+                <dd className="mono">{records.max_reps != null ? records.max_reps : "-"}</dd>
+              </div>
+            </dl>
           )}
-        </div>
 
-        <div className="gym-modal-foot">
-          <button type="button" className="gym-btn" onClick={onClose}>
-            Close
-          </button>
+          <Tabs<"estimated_1rm" | "weight" | "volume">
+            size="sm"
+            label="Chart metric"
+            value={activeMetric}
+            onChange={setActiveMetric}
+            items={[
+              { value: "estimated_1rm", label: "Est. 1RM" },
+              { value: "weight", label: "Weight" },
+              { value: "volume", label: "Volume" },
+            ]}
+          />
+
+          <div className="gym-chart">
+            <svg viewBox={`0 0 ${chartWidth} ${chartHeight}`} className="gym-chart__svg" role="img" aria-label={`${exerciseName} progression chart`}>
+              <line
+                className="gym-chart__axis"
+                x1={paddingX}
+                y1={chartHeight - paddingY}
+                x2={chartWidth - paddingX}
+                y2={chartHeight - paddingY}
+              />
+              {points.length > 1 && <polyline className="gym-chart__line" fill="none" points={polylineStr} />}
+              {points.map((p, idx) => (
+                <circle
+                  key={`${p.pt.work_date}-${idx}`}
+                  className={`gym-chart__dot ${activePoint === p ? "is-active" : ""}`}
+                  cx={p.x}
+                  cy={p.y}
+                  r={activePoint === p ? 6 : 4}
+                  onClick={() => setSelectedIdx(idx)}
+                />
+              ))}
+            </svg>
+
+            {activePoint && (
+              <div className="gym-chart__readout mono">
+                <span>{activePoint.pt.work_date}</span>
+                <span>
+                  {activePoint.pt.weight} kg × {activePoint.pt.reps} · 1RM ~{activePoint.pt.estimated_1rm.toFixed(1)} kg
+                </span>
+              </div>
+            )}
+          </div>
+
+          <table className="gym-table">
+            <thead>
+              <tr>
+                <th>Date</th>
+                <th className="gym-table__num">Weight</th>
+                <th className="gym-table__num">Reps</th>
+                <th className="gym-table__num">Est. 1RM</th>
+              </tr>
+            </thead>
+            <tbody>
+              {history
+                .slice()
+                .reverse()
+                .slice(0, 8)
+                .map((pt, i) => (
+                  <tr key={`${pt.work_date}-${i}`}>
+                    <td className="mono">{pt.work_date}</td>
+                    <td className="gym-table__num mono">{pt.weight} kg</td>
+                    <td className="gym-table__num mono">{pt.reps}</td>
+                    <td className="gym-table__num mono">{pt.estimated_1rm.toFixed(1)}</td>
+                  </tr>
+                ))}
+            </tbody>
+          </table>
         </div>
-      </div>
-    </div>
+      )}
+    </Modal>
   );
 };

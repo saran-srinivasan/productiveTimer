@@ -63,7 +63,7 @@ describe("<TaskCard />", () => {
       />
     );
 
-    const focusBtn = screen.getByRole("button", { name: /▶ Focus/i });
+    const focusBtn = screen.getByRole("button", { name: /^Focus$/i });
     fireEvent.click(focusBtn);
     expect(handleSelect).toHaveBeenCalledWith(mockTask);
   });

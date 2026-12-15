@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import { FocusStats, FocusTask, FocusSession, WorkoutEntry, WorkoutStats } from "../types/ledger";
-import { todayKey } from "../utils/date";
+import { addDaysKey, todayKey } from "../utils/date";
 
 export const useFocusStats = (
   tasks: FocusTask[],
@@ -70,19 +70,17 @@ export const useFocusStats = (
     );
 
     let currentStreak = 0;
-    const checkDate = new Date();
     const todayStr = today;
-    checkDate.setDate(checkDate.getDate() - 1);
-    const yesterdayStr = checkDate.toISOString().slice(0, 10);
+    const yesterdayStr = addDaysKey(todayStr, -1);
 
-    const pointer = new Date();
+    let pointer = todayStr;
     if (!activeDates.has(todayStr) && activeDates.has(yesterdayStr)) {
-      pointer.setDate(pointer.getDate() - 1);
+      pointer = yesterdayStr;
     }
 
-    while (activeDates.has(pointer.toISOString().slice(0, 10))) {
+    while (activeDates.has(pointer)) {
       currentStreak++;
-      pointer.setDate(pointer.getDate() - 1);
+      pointer = addDaysKey(pointer, -1);
     }
 
     return {

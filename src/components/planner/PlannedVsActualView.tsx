@@ -1,4 +1,6 @@
 import React from "react";
+import { Card, cx } from "../ui";
+import { parseTimestamp } from "../../utils/date";
 import { PlannedBlockWithTaskDto } from "../../types/api";
 import { FocusSession, FocusTask } from "../../types/ledger";
 
@@ -29,7 +31,7 @@ export const PlannedVsActualView: React.FC<PlannedVsActualViewProps> = ({
   // Helper to parse ISO ended_at into minutes from midnight
   const parseIsoToMinutes = (isoStr: string): number => {
     try {
-      const d = new Date(isoStr);
+      const d = parseTimestamp(isoStr);
       return d.getHours() * 60 + d.getMinutes();
     } catch {
       return 0;
@@ -60,14 +62,15 @@ export const PlannedVsActualView: React.FC<PlannedVsActualViewProps> = ({
   const TIMELINE_END = 22 * 60; // 22:00
   const TIMELINE_SPAN = TIMELINE_END - TIMELINE_START; // 900 mins
 
-  const getPositionStyle = (startMin: number, durationMin: number) => {
+  const posVars = (startMin: number, durationMin: number, color?: string | null) => {
     const clampedStart = Math.max(TIMELINE_START, Math.min(TIMELINE_END, startMin));
     const leftPercent = ((clampedStart - TIMELINE_START) / TIMELINE_SPAN) * 100;
     const widthPercent = Math.max(1, (durationMin / TIMELINE_SPAN) * 100);
     return {
-      left: `${leftPercent}%`,
-      width: `${Math.min(100 - leftPercent, widthPercent)}%`,
-    };
+      "--left": `${leftPercent}%`,
+      "--width": `${Math.min(100 - leftPercent, widthPercent)}%`,
+      ...(color ? { "--c": color } : {}),
+    } as React.CSSProperties;
   };
 
   // Generate hourly markers from 07:00 to 22:00
@@ -76,245 +79,83 @@ export const PlannedVsActualView: React.FC<PlannedVsActualViewProps> = ({
     hourMarkers.push(h);
   }
 
+  const fmt = (m: number) => `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, "0")}m`;
+  const barMax = Math.max(totalPlannedMinutes, totalActualMinutes, 1);
+  const barVars = (m: number) => ({ "--pct": `${(m / barMax) * 100}%` } as React.CSSProperties);
+
   return (
-    <div
-      style={{
-        background: "var(--panel-module)",
-        border: "1px solid var(--milled-border)",
-        borderRadius: "8px",
-        padding: "20px",
-        marginBottom: "24px",
-      }}
-    >
-      <div
-        style={{
-          display: "flex",
-          justifyContent: "space-between",
-          alignItems: "center",
-          marginBottom: "16px",
-          flexWrap: "wrap",
-          gap: "12px",
-        }}
-      >
-        <div>
-          <span
-            style={{
-              fontSize: "10px",
-              fontFamily: "var(--font-mono)",
-              background: "var(--chrono-cyan)",
-              color: "#000",
-              fontWeight: "900",
-              padding: "2px 6px",
-              borderRadius: "3px",
-              letterSpacing: "0.08em",
-            }}
-          >
-            DUAL-TRACK TELEMETRY
-          </span>
-          <h3
-            style={{
-              margin: "6px 0 0 0",
-              fontSize: "16px",
-              fontWeight: "800",
-              color: "var(--fore-primary)",
-            }}
-          >
-            PLANNED VS. ACTUAL EXECUTION [{date}]
-          </h3>
-        </div>
-
-        {/* Stats Strip */}
-        <div style={{ display: "flex", gap: "16px", alignItems: "center", flexWrap: "wrap" }}>
-          <div>
-            <div style={{ fontSize: "10px", color: "var(--fore-muted)", fontFamily: "var(--font-mono)" }}>
-              PLANNED
-            </div>
-            <div style={{ fontSize: "16px", fontWeight: "800", color: "var(--volt-lime)", fontFamily: "var(--font-mono)" }}>
-              {Math.floor(totalPlannedMinutes / 60)}h {totalPlannedMinutes % 60}m
-            </div>
+    <Card title="Planned vs actual" pillar="plan" className="plan-pva" aria-label={`Planned versus actual for ${date}`}>
+      <div className="plan-pva__summary">
+        <div className="plan-pva__bars">
+          <div className="plan-pva__bar-row">
+            <span className="plan-pva__label">Planned</span>
+            <div className="plan-pva__bar"><span className="plan-pva__fill plan-pva__fill--planned" style={barVars(totalPlannedMinutes)} /></div>
+            <span className="plan-pva__value mono">{fmt(totalPlannedMinutes)}</span>
           </div>
-
-          <div>
-            <div style={{ fontSize: "10px", color: "var(--fore-muted)", fontFamily: "var(--font-mono)" }}>
-              ACTUAL LOGGED
-            </div>
-            <div style={{ fontSize: "16px", fontWeight: "800", color: "var(--chrono-cyan)", fontFamily: "var(--font-mono)" }}>
-              {Math.floor(totalActualMinutes / 60)}h {totalActualMinutes % 60}m
-            </div>
-          </div>
-
-          <div>
-            <div style={{ fontSize: "10px", color: "var(--fore-muted)", fontFamily: "var(--font-mono)" }}>
-              VARIANCE
-            </div>
-            <div
-              style={{
-                fontSize: "16px",
-                fontWeight: "800",
-                color: varianceMinutes >= 0 ? "var(--signal-green)" : "var(--hazard-orange)",
-                fontFamily: "var(--font-mono)",
-              }}
-            >
-              {varianceMinutes >= 0 ? `+${varianceMinutes}m` : `${varianceMinutes}m`}
-            </div>
-          </div>
-
-          <div>
-            <div style={{ fontSize: "10px", color: "var(--fore-muted)", fontFamily: "var(--font-mono)" }}>
-              ADHERENCE
-            </div>
-            <div style={{ fontSize: "16px", fontWeight: "800", color: "var(--fore-primary)", fontFamily: "var(--font-mono)" }}>
-              {adherenceRate}%
-            </div>
+          <div className="plan-pva__bar-row">
+            <span className="plan-pva__label">Actual</span>
+            <div className="plan-pva__bar"><span className="plan-pva__fill plan-pva__fill--actual" style={barVars(totalActualMinutes)} /></div>
+            <span className="plan-pva__value mono">{fmt(totalActualMinutes)}</span>
           </div>
         </div>
+        <dl className="plan-pva__stats">
+          <div>
+            <dt>Variance</dt>
+            <dd className={cx("mono", varianceMinutes < 0 && "is-neg")}>{varianceMinutes >= 0 ? `+${varianceMinutes}m` : `${varianceMinutes}m`}</dd>
+          </div>
+          <div>
+            <dt>Adherence</dt>
+            <dd className="mono">{adherenceRate}%</dd>
+          </div>
+        </dl>
       </div>
 
-      {/* Visual Dual Timeline Bar */}
-      <div style={{ position: "relative", marginTop: "24px" }}>
-        {/* Hourly Axis */}
-        <div
-          style={{
-            display: "flex",
-            justifyContent: "space-between",
-            fontSize: "10px",
-            fontFamily: "var(--font-mono)",
-            color: "var(--fore-muted)",
-            marginBottom: "8px",
-            paddingLeft: "80px",
-          }}
-        >
+      <div className="plan-pva__strips">
+        <div className="plan-pva__axis mono" aria-hidden="true">
           {hourMarkers.map((h) => (
             <span key={h}>{String(h).padStart(2, "0")}:00</span>
           ))}
         </div>
 
-        {/* Track 1: Planned Blocks */}
-        <div style={{ display: "flex", alignItems: "center", marginBottom: "8px" }}>
-          <div
-            style={{
-              width: "80px",
-              fontSize: "11px",
-              fontFamily: "var(--font-mono)",
-              fontWeight: "700",
-              color: "var(--volt-lime)",
-            }}
-          >
-            PLANNED:
-          </div>
-          <div
-            style={{
-              flex: 1,
-              height: "26px",
-              background: "rgba(0, 0, 0, 0.4)",
-              borderRadius: "4px",
-              border: "1px solid var(--milled-border)",
-              position: "relative",
-              overflow: "hidden",
-            }}
-          >
+        <div className="plan-pva__strip-row">
+          <span className="plan-pva__label">Planned</span>
+          <div className="plan-pva__strip">
             {plannedBlocks.map((block) => {
               const startM = parseTimeToMinutes(block.start_at);
               const endM = parseTimeToMinutes(block.end_at);
               const durM = Math.max(15, endM >= startM ? endM - startM : 60);
-              const pos = getPositionStyle(startM, durM);
-
               return (
-                <div
+                <span
                   key={block.id}
+                  className={cx("plan-pva__seg plan-pva__seg--planned", block.status === "completed" && "is-done")}
+                  style={posVars(startM, durM, block.project_color)}
                   title={`${block.start_at}-${block.end_at}: ${block.task_title || "Block"} (${block.status})`}
-                  style={{
-                    position: "absolute",
-                    top: "2px",
-                    bottom: "2px",
-                    ...pos,
-                    background:
-                      block.status === "completed"
-                        ? "var(--signal-green)"
-                        : block.project_color || "var(--volt-lime)",
-                    opacity: 0.85,
-                    borderRadius: "3px",
-                    display: "flex",
-                    alignItems: "center",
-                    padding: "0 4px",
-                    fontSize: "10px",
-                    fontWeight: "800",
-                    color: "#000",
-                    overflow: "hidden",
-                    whiteSpace: "nowrap",
-                    textOverflow: "ellipsis",
-                  }}
-                >
-                  {block.task_title || block.start_at}
-                </div>
+                />
               );
             })}
           </div>
         </div>
 
-        {/* Track 2: Actual Focus Sessions */}
-        <div style={{ display: "flex", alignItems: "center" }}>
-          <div
-            style={{
-              width: "80px",
-              fontSize: "11px",
-              fontFamily: "var(--font-mono)",
-              fontWeight: "700",
-              color: "var(--chrono-cyan)",
-            }}
-          >
-            ACTUAL:
-          </div>
-          <div
-            style={{
-              flex: 1,
-              height: "26px",
-              background: "rgba(0, 0, 0, 0.4)",
-              borderRadius: "4px",
-              border: "1px solid var(--milled-border)",
-              position: "relative",
-              overflow: "hidden",
-            }}
-          >
+        <div className="plan-pva__strip-row">
+          <span className="plan-pva__label">Actual</span>
+          <div className="plan-pva__strip">
             {actualSessions.map((session) => {
               const durMin = Math.max(5, Math.round(session.seconds / 60));
               const endMin = parseIsoToMinutes(session.endedAt || (session as any).ended_at || "");
               const startMin = Math.max(0, endMin - durMin);
-              const pos = getPositionStyle(startMin, durMin);
-
               const lane = focusLanes.find((l) => l.id === (session.taskId || (session as any).task_id));
-              const laneColor = lane?.color || "var(--chrono-cyan)";
-
               return (
-                <div
+                <span
                   key={session.id}
-                  title={`${lane?.name || "Session"}: ${durMin}m (${session.note || "No notes"})`}
-                  style={{
-                    position: "absolute",
-                    top: "2px",
-                    bottom: "2px",
-                    ...pos,
-                    background: laneColor,
-                    opacity: 0.85,
-                    borderRadius: "3px",
-                    display: "flex",
-                    alignItems: "center",
-                    padding: "0 4px",
-                    fontSize: "10px",
-                    fontWeight: "800",
-                    color: "#000",
-                    overflow: "hidden",
-                    whiteSpace: "nowrap",
-                    textOverflow: "ellipsis",
-                  }}
-                >
-                  {durMin}m
-                </div>
+                  className="plan-pva__seg plan-pva__seg--actual"
+                  style={posVars(startMin, durMin, lane?.color)}
+                  title={`${lane?.name || "Session"}: ${durMin}m${session.note ? ` (${session.note})` : ""}`}
+                />
               );
             })}
           </div>
         </div>
       </div>
-    </div>
+    </Card>
   );
 };

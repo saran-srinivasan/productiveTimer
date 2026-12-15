@@ -6,38 +6,56 @@ import {
   deletePlannedBlockApi,
   fetchActionTasksApi,
 } from "../../apiClient";
-import {
-  PlannedBlockWithTaskDto,
-  CreatePlannedBlockRequestDto,
-  ActionTaskDto,
-} from "../../types/api";
+import { PlannedBlockWithTaskDto, CreatePlannedBlockRequestDto, ActionTaskDto } from "../../types/api";
 import { useLedgerContext } from "../../context/LedgerContext";
+import { useNow } from "../../hooks/useNow";
+import { Button, Card, EmptyState, Field, Input, Modal, ProgressBar, Select, Skeleton, StatTile, useConfirm, useToast } from "../ui";
 import { TimeBlockItem } from "./TimeBlockItem";
 import { PlannedVsActualView } from "./PlannedVsActualView";
 import { AdaptivePlanModal } from "./AdaptivePlanModal";
+import { todayKey } from "../../utils/date";
 
-export const DayPlannerSection: React.FC = () => {
+interface DayPlannerSectionProps {
+  /** UTC day key (YYYY-MM-DD). */
+  date: string;
+}
+
+const toMinutes = (t: string) => {
+  const [h, m] = t.split(":").map(Number);
+  return (h || 0) * 60 + (m || 0);
+};
+const blockSpan = (b: { start_at: string; end_at: string }) => {
+  const s = toMinutes(b.start_at);
+  const e = toMinutes(b.end_at);
+  return e > s ? e - s : 1440 - s + e;
+};
+const hm = (mins: number) => `${Math.floor(mins / 60)}h ${String(mins % 60).padStart(2, "0")}m`;
+const hourLabel = (h: number) => `${String(h).padStart(2, "0")}:00`;
+
+const MAX_CAPACITY_MIN = 480;
+
+export const DayPlannerSection: React.FC<DayPlannerSectionProps> = ({ date: selectedDate }) => {
   const { data } = useLedgerContext();
-  const [selectedDate, setSelectedDate] = useState<string>(
-    () => new Date().toISOString().split("T")[0]
-  );
+  const toast = useToast();
+  const confirm = useConfirm();
   const [blocks, setBlocks] = useState<PlannedBlockWithTaskDto[]>([]);
   const [actionTasks, setActionTasks] = useState<ActionTaskDto[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
 
-  // Form Modal State
-  const [isModalOpen, setIsModalOpen] = useState<boolean>(false);
-  const [isAdaptiveModalOpen, setIsAdaptiveModalOpen] = useState<boolean>(false);
+  const [isModalOpen, setIsModalOpen] = useState(false);
+  const [isAdaptiveModalOpen, setIsAdaptiveModalOpen] = useState(false);
   const [editingBlock, setEditingBlock] = useState<PlannedBlockWithTaskDto | null>(null);
-  const [formTaskId, setFormTaskId] = useState<string>("");
-  const [formStartAt, setFormStartAt] = useState<string>("09:00");
-  const [formEndAt, setFormEndAt] = useState<string>("10:30");
-  const [formStatus, setFormStatus] = useState<string>("planned");
-  const [formNotes, setFormNotes] = useState<string>("");
-  const [saving, setSaving] = useState<boolean>(false);
+  const [formTaskId, setFormTaskId] = useState("");
+  const [formStartAt, setFormStartAt] = useState("09:00");
+  const [formEndAt, setFormEndAt] = useState("10:30");
+  const [formStatus, setFormStatus] = useState("planned");
+  const [formNotes, setFormNotes] = useState("");
+  const [saving, setSaving] = useState(false);
 
-  // Load planned blocks for selectedDate
+  const isToday = selectedDate === todayKey();
+  const now = useNow(60000, isToday);
+
   const loadBlocks = async () => {
     try {
       setLoading(true);
@@ -59,67 +77,79 @@ export const DayPlannerSection: React.FC = () => {
     loadBlocks();
   }, [selectedDate]);
 
-  // Navigate dates
-  const handleShiftDate = (days: number) => {
-    const d = new Date(selectedDate);
-    d.setDate(d.getDate() + days);
-    setSelectedDate(d.toISOString().split("T")[0]);
-  };
+  const sortedBlocks = useMemo(() => [...blocks].sort((a, b) => a.start_at.localeCompare(b.start_at)), [blocks]);
 
-  const handleToday = () => {
-    setSelectedDate(new Date().toISOString().split("T")[0]);
-  };
-
-  // Conflict detection
-  const conflictIds = useMemo(() => {
+  // Conflict detection + lane assignment for side-by-side overlaps.
+  const { conflictIds, layout } = useMemo(() => {
     const conflicts = new Set<string>();
-    const sorted = [...blocks].sort((a, b) => a.start_at.localeCompare(b.start_at));
-
-    for (let i = 0; i < sorted.length; i++) {
-      for (let j = i + 1; j < sorted.length; j++) {
-        // If block j starts before block i ends, they overlap
-        if (sorted[j].start_at < sorted[i].end_at) {
-          conflicts.add(sorted[i].id);
-          conflicts.add(sorted[j].id);
-        } else {
-          // Since it's sorted, subsequent blocks won't overlap with block i
-          break;
-        }
+    const lay = new Map<string, { column: number; columns: number }>();
+    let cluster: { id: string; column: number }[] = [];
+    let clusterEnd = -1;
+    const colEnds: number[] = [];
+    const flush = () => {
+      const cols = Math.max(1, colEnds.length);
+      cluster.forEach((c) => lay.set(c.id, { column: c.column, columns: cols }));
+      cluster = [];
+      colEnds.length = 0;
+    };
+    for (const b of sortedBlocks) {
+      const s = toMinutes(b.start_at);
+      const e = s + Math.max(15, blockSpan(b));
+      if (s >= clusterEnd && cluster.length) flush();
+      let col = colEnds.findIndex((end) => end <= s);
+      if (col === -1) col = colEnds.length;
+      colEnds[col] = e;
+      cluster.push({ id: b.id, column: col });
+      clusterEnd = Math.max(clusterEnd, e);
+    }
+    flush();
+    for (let i = 0; i < sortedBlocks.length; i++) {
+      for (let j = i + 1; j < sortedBlocks.length; j++) {
+        if (sortedBlocks[j].start_at < sortedBlocks[i].end_at) {
+          conflicts.add(sortedBlocks[i].id);
+          conflicts.add(sortedBlocks[j].id);
+        } else break;
       }
     }
-    return conflicts;
+    return { conflictIds: conflicts, layout: lay };
+  }, [sortedBlocks]);
+
+  const totalPlannedMinutes = useMemo(() => blocks.reduce((acc, b) => acc + blockSpan(b), 0), [blocks]);
+  const isOvercapacity = totalPlannedMinutes > MAX_CAPACITY_MIN;
+  const doneCount = blocks.filter((b) => b.status === "completed").length;
+
+  const actualSessionsForDate = useMemo(
+    () => (data?.sessions || []).filter((s) => s.date === selectedDate),
+    [data?.sessions, selectedDate],
+  );
+
+  // Visible hour window: at least 07-20, widened to fit blocks.
+  const { firstHour, lastHour } = useMemo(() => {
+    let first = 7;
+    let last = 20;
+    for (const b of blocks) {
+      const s = toMinutes(b.start_at);
+      first = Math.min(first, Math.floor(s / 60));
+      last = Math.max(last, Math.min(24, Math.ceil((s + Math.max(15, blockSpan(b))) / 60)));
+    }
+    return { firstHour: first, lastHour: last };
   }, [blocks]);
 
-  // Daily capacity calculations
-  const totalPlannedMinutes = useMemo(() => {
-    return blocks.reduce((acc, b) => {
-      const [sh, sm] = b.start_at.split(":").map(Number);
-      const [eh, em] = b.end_at.split(":").map(Number);
-      const startMin = (sh || 0) * 60 + (sm || 0);
-      const endMin = (eh || 0) * 60 + (em || 0);
-      const diff = endMin >= startMin ? endMin - startMin : 1440 - startMin + endMin;
-      return acc + diff;
-    }, 0);
-  }, [blocks]);
-
-  const maxCapacityMinutes = 480; // 8 hours standard deep work max
-  const isOvercapacity = totalPlannedMinutes > maxCapacityMinutes;
-
-  // Filter actual focus sessions for this date
-  const actualSessionsForDate = useMemo(() => {
-    return (data?.sessions || []).filter((s) => s.date === selectedDate);
-  }, [data?.sessions, selectedDate]);
+  const hours = Array.from({ length: lastHour - firstHour }, (_, i) => firstHour + i);
+  const nowMinutes = (() => {
+    const d = new Date(now);
+    return d.getHours() * 60 + d.getMinutes();
+  })();
+  const showNow = isToday && nowMinutes >= firstHour * 60 && nowMinutes <= lastHour * 60;
 
   const openCreateModal = () => {
     setEditingBlock(null);
     setFormTaskId("");
-    // Find next convenient open start time or default
-    if (blocks.length > 0) {
-      const last = blocks[blocks.length - 1];
+    if (sortedBlocks.length > 0) {
+      const last = sortedBlocks[sortedBlocks.length - 1];
       setFormStartAt(last.end_at);
       const [h, m] = last.end_at.split(":").map(Number);
-      const endH = (h + 1) % 24;
-      setFormEndAt(`${String(endH).padStart(2, "0")}:${String(m).padStart(2, "0")}`);
+      setFormEndAt(`${String((h + 1) % 24).padStart(2, "0")}:${String(m).padStart(2, "0")}`);
     } else {
       setFormStartAt("09:00");
       setFormEndAt("10:30");
@@ -144,36 +174,29 @@ export const DayPlannerSection: React.FC = () => {
     setEditingBlock(null);
   };
 
-  const handleSave = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleSave = async (e?: React.FormEvent) => {
+    e?.preventDefault();
     if (!formStartAt || !formEndAt) return;
-
     try {
       setSaving(true);
+      const payload: CreatePlannedBlockRequestDto = {
+        action_task_id: formTaskId || null,
+        plan_date: selectedDate,
+        start_at: formStartAt,
+        end_at: formEndAt,
+        status: formStatus,
+        notes: formNotes.trim(),
+      };
       if (editingBlock) {
-        await updatePlannedBlockApi(editingBlock.id, {
-          action_task_id: formTaskId || null,
-          plan_date: selectedDate,
-          start_at: formStartAt,
-          end_at: formEndAt,
-          status: formStatus,
-          notes: formNotes.trim(),
-        });
+        await updatePlannedBlockApi(editingBlock.id, payload);
       } else {
-        const payload: CreatePlannedBlockRequestDto = {
-          action_task_id: formTaskId || null,
-          plan_date: selectedDate,
-          start_at: formStartAt,
-          end_at: formEndAt,
-          status: formStatus,
-          notes: formNotes.trim(),
-        };
         await createPlannedBlockApi(payload);
       }
+      toast.success(editingBlock ? "Block updated" : "Block added");
       closeModal();
       await loadBlocks();
     } catch (err: any) {
-      alert("Error saving planned block: " + err.message);
+      toast.error("Could not save block: " + err.message);
     } finally {
       setSaving(false);
     }
@@ -185,538 +208,180 @@ export const DayPlannerSection: React.FC = () => {
       await updatePlannedBlockApi(block.id, { status: nextStatus });
       await loadBlocks();
     } catch (err: any) {
-      alert("Error toggling status: " + err.message);
+      toast.error("Could not update status: " + err.message);
     }
   };
 
   const handleDelete = async (id: string) => {
-    if (!window.confirm("Remove this scheduled time block?")) return;
+    const ok = await confirm({
+      title: "Remove this time block?",
+      body: "It will be deleted from your plan for the day.",
+      confirmLabel: "Remove",
+      tone: "danger",
+    });
+    if (!ok) return;
     try {
       await deletePlannedBlockApi(id);
+      toast.success("Block removed");
+      if (editingBlock?.id === id) closeModal();
       await loadBlocks();
     } catch (err: any) {
-      alert("Error deleting block: " + err.message);
+      toast.error("Could not remove block: " + err.message);
     }
   };
 
+  const modalFooter = (
+    <>
+      {editingBlock && (
+        <Button variant="danger" icon="trash" className="plan-modal__delete" onClick={() => handleDelete(editingBlock.id)} disabled={saving}>
+          Delete
+        </Button>
+      )}
+      <Button variant="ghost" onClick={closeModal} disabled={saving}>
+        Cancel
+      </Button>
+      <Button variant="primary" pillar="plan" loading={saving} onClick={() => handleSave()}>
+        {editingBlock ? "Save changes" : "Add block"}
+      </Button>
+    </>
+  );
+
+  const gridStyle = { "--t0": firstHour * 60, "--hours": lastHour - firstHour } as React.CSSProperties;
+
   return (
-    <section className="section-panel" style={{ padding: "24px", maxWidth: "1400px", margin: "0 auto" }}>
-      {/* Top Header */}
-      <div
-        style={{
-          display: "flex",
-          justifyContent: "space-between",
-          alignItems: "center",
-          marginBottom: "24px",
-          borderBottom: "1px solid var(--milled-border)",
-          paddingBottom: "16px",
-          flexWrap: "wrap",
-          gap: "16px",
-        }}
-      >
-        <div>
-          <div style={{ display: "flex", alignItems: "center", gap: "8px", marginBottom: "4px" }}>
-            <span
-              style={{
-                background: "var(--chrono-cyan)",
-                color: "#000",
-                fontSize: "10px",
-                fontWeight: "900",
-                padding: "2px 6px",
-                borderRadius: "3px",
-                fontFamily: "var(--font-mono)",
-                letterSpacing: "0.08em",
-              }}
-            >
-              MODULE.09
+    <div className="plan-day">
+      <div className="plan-stats">
+        <StatTile pillar="plan" label="Planned" value={hm(totalPlannedMinutes)} hint={`${blocks.length} block${blocks.length === 1 ? "" : "s"}`} />
+        <StatTile pillar="plan" label="Done" value={`${doneCount}/${blocks.length}`} hint="blocks completed" />
+        <div className="plan-capacity">
+          <div className="plan-capacity__head">
+            <span className="plan-capacity__label">Capacity</span>
+            <span className={isOvercapacity ? "plan-capacity__val is-over mono" : "plan-capacity__val mono"}>
+              {isOvercapacity ? `${totalPlannedMinutes - MAX_CAPACITY_MIN}m over` : `${MAX_CAPACITY_MIN - totalPlannedMinutes}m free`} of 8h
             </span>
-            <h2
-              style={{
-                fontSize: "20px",
-                fontWeight: "800",
-                margin: 0,
-                letterSpacing: "0.04em",
-                color: "var(--fore-primary)",
-              }}
-            >
-              DAY PLANNER & TIME BLOCKING
-            </h2>
           </div>
-          <p style={{ margin: 0, fontSize: "13px", color: "var(--fore-muted)" }}>
-            Allocate deep work blocks, prevent schedule collisions, and monitor planned vs. actual adherence.
-          </p>
-        </div>
-
-        {/* Action Buttons */}
-        <div style={{ display: "flex", gap: "10px", alignItems: "center" }}>
-          <button
-            type="button"
-            id="open-adaptive-plan-btn"
-            onClick={() => setIsAdaptiveModalOpen(true)}
-            style={{
-              background: "var(--panel-module)",
-              color: "var(--volt-lime)",
-              border: "1px solid var(--volt-lime)",
-              borderRadius: "4px",
-              padding: "8px 14px",
-              fontWeight: "800",
-              fontSize: "12px",
-              fontFamily: "var(--font-mono)",
-              cursor: "pointer",
-              display: "flex",
-              alignItems: "center",
-              gap: "6px",
-            }}
-          >
-            <span>⚡</span> AUTO-SCHEDULE PLAN
-          </button>
-
-          <button
-            type="button"
-            onClick={openCreateModal}
-            style={{
-              background: "var(--volt-lime)",
-              color: "#000",
-              border: "none",
-              borderRadius: "4px",
-              padding: "8px 16px",
-              fontWeight: "800",
-              fontSize: "13px",
-              fontFamily: "var(--font-mono)",
-              cursor: "pointer",
-              display: "flex",
-              alignItems: "center",
-              gap: "6px",
-              boxShadow: "0 0 12px rgba(204, 255, 0, 0.25)",
-            }}
-          >
-            <span>⏰</span> + SCHEDULE TIME BLOCK
-          </button>
+          <ProgressBar value={Math.min(totalPlannedMinutes, MAX_CAPACITY_MIN)} max={MAX_CAPACITY_MIN} pillar="plan" label="Planned time against an 8 hour day" />
+          {conflictIds.size > 0 && <p className="plan-capacity__warn">{conflictIds.size} blocks overlap. Adjust times to resolve.</p>}
         </div>
       </div>
 
-      {/* Date Navigation & Capacity Bar */}
-      <div
-        style={{
-          display: "flex",
-          justifyContent: "space-between",
-          alignItems: "center",
-          marginBottom: "20px",
-          background: "var(--panel-module)",
-          padding: "12px 16px",
-          borderRadius: "6px",
-          border: "1px solid var(--milled-border)",
-          flexWrap: "wrap",
-          gap: "14px",
-        }}
-      >
-        {/* Date Controls */}
-        <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-          <button
-            type="button"
-            onClick={() => handleShiftDate(-1)}
-            style={{
-              background: "var(--chassis-bg)",
-              border: "1px solid var(--milled-border)",
-              color: "var(--fore-primary)",
-              borderRadius: "4px",
-              padding: "6px 12px",
-              fontFamily: "var(--font-mono)",
-              fontSize: "12px",
-              cursor: "pointer",
-            }}
-          >
-            ← PREV
-          </button>
+      <PlannedVsActualView date={selectedDate} plannedBlocks={blocks} actualSessions={actualSessionsForDate} focusLanes={data?.tasks} />
 
-          <input
-            type="date"
-            value={selectedDate}
-            onChange={(e) => setSelectedDate(e.target.value)}
-            style={{
-              background: "var(--chassis-bg)",
-              border: "1px solid var(--milled-border)",
-              color: "var(--fore-primary)",
-              borderRadius: "4px",
-              padding: "6px 10px",
-              fontFamily: "var(--font-mono)",
-              fontSize: "12px",
-              cursor: "pointer",
-            }}
+      <Card
+        title="Timeline"
+        pillar="plan"
+        actions={
+          <div className="row row--wrap">
+            <Button size="sm" icon="sparkle" id="open-adaptive-plan-btn" onClick={() => setIsAdaptiveModalOpen(true)}>
+              Auto-schedule
+            </Button>
+            <Button size="sm" variant="primary" pillar="plan" icon="plus" onClick={openCreateModal}>
+              Add block
+            </Button>
+          </div>
+        }
+      >
+        {loading ? (
+          <div className="stack stack--sm" aria-busy="true" aria-label="Loading time blocks">
+            <Skeleton height={56} />
+            <Skeleton height={56} />
+            <Skeleton height={56} />
+          </div>
+        ) : error ? (
+          <EmptyState icon="alert" title="Could not load time blocks" body={error} action={<Button onClick={loadBlocks}>Try again</Button>} />
+        ) : blocks.length === 0 ? (
+          <EmptyState
+            icon="calendar"
+            title="Nothing scheduled"
+            body="Give your tasks a place in the day. Time-blocking protects your attention."
+            action={
+              <Button variant="primary" pillar="plan" icon="plus" onClick={openCreateModal}>
+                Add first block
+              </Button>
+            }
           />
-
-          <button
-            type="button"
-            onClick={() => handleShiftDate(1)}
-            style={{
-              background: "var(--chassis-bg)",
-              border: "1px solid var(--milled-border)",
-              color: "var(--fore-primary)",
-              borderRadius: "4px",
-              padding: "6px 12px",
-              fontFamily: "var(--font-mono)",
-              fontSize: "12px",
-              cursor: "pointer",
-            }}
-          >
-            NEXT →
-          </button>
-
-          <button
-            type="button"
-            onClick={handleToday}
-            style={{
-              background: "transparent",
-              border: "1px solid var(--milled-border)",
-              color: "var(--volt-lime)",
-              borderRadius: "4px",
-              padding: "6px 10px",
-              fontFamily: "var(--font-mono)",
-              fontSize: "11px",
-              fontWeight: "700",
-              cursor: "pointer",
-            }}
-          >
-            TODAY
-          </button>
-        </div>
-
-        {/* Capacity Warning Badge */}
-        <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
-          {conflictIds.size > 0 && (
-            <span
-              style={{
-                fontFamily: "var(--font-mono)",
-                fontSize: "11px",
-                fontWeight: "900",
-                color: "var(--stamp-crimson)",
-                background: "rgba(239, 68, 68, 0.15)",
-                padding: "4px 8px",
-                borderRadius: "4px",
-                border: "1px solid var(--stamp-crimson)",
-              }}
-            >
-              ⚠ {conflictIds.size} OVERLAPPING BLOCKS
-            </span>
-          )}
-
-          <div
-            style={{
-              fontFamily: "var(--font-mono)",
-              fontSize: "12px",
-              padding: "4px 10px",
-              borderRadius: "4px",
-              border: `1px solid ${isOvercapacity ? "var(--hazard-orange)" : "var(--signal-green)"}`,
-              background: isOvercapacity ? "rgba(255, 87, 34, 0.15)" : "rgba(16, 185, 129, 0.15)",
-              color: isOvercapacity ? "var(--hazard-orange)" : "var(--signal-green)",
-              fontWeight: "800",
-            }}
-          >
-            {isOvercapacity ? "⚠ OVERCAPACITY: " : "CAPACITY: "}
-            {Math.floor(totalPlannedMinutes / 60)}h {totalPlannedMinutes % 60}m / 8h (
-            {isOvercapacity
-              ? `+${totalPlannedMinutes - maxCapacityMinutes}m overload`
-              : `${maxCapacityMinutes - totalPlannedMinutes}m buffer left`}
-            )
-          </div>
-        </div>
-      </div>
-
-      {/* Dual-Track Planned vs Actual Telemetry Component */}
-      <PlannedVsActualView
-        date={selectedDate}
-        plannedBlocks={blocks}
-        actualSessions={actualSessionsForDate}
-        focusLanes={data?.tasks}
-      />
-
-      {/* Planned Blocks List */}
-      {loading ? (
-        <div style={{ textAlign: "center", padding: "48px", color: "var(--fore-muted)", fontFamily: "var(--font-mono)" }}>
-          [ SYNCHRONIZING TIME BLOCKS FOR {selectedDate}... ]
-        </div>
-      ) : error ? (
-        <div style={{ textAlign: "center", padding: "48px", color: "var(--hazard-orange)", fontFamily: "var(--font-mono)" }}>
-          FAILED TO LOAD TIME BLOCKS: {error}
-        </div>
-      ) : blocks.length === 0 ? (
-        <div
-          style={{
-            textAlign: "center",
-            padding: "60px 20px",
-            background: "var(--panel-module)",
-            borderRadius: "6px",
-            border: "1px dashed var(--milled-border)",
-            color: "var(--fore-muted)",
-          }}
-        >
-          <div style={{ fontSize: "36px", marginBottom: "12px" }}>📅</div>
-          <div style={{ fontSize: "15px", fontWeight: "700", color: "var(--fore-primary)", marginBottom: "4px" }}>
-            NO TIME BLOCKS SCHEDULED FOR {selectedDate}
-          </div>
-          <p style={{ fontSize: "13px", maxWidth: "440px", margin: "0 auto 16px auto" }}>
-            Plan your day proactively: allocate tasks into explicit hourly windows to guard your attention against distractions.
-          </p>
-          <button
-            type="button"
-            onClick={openCreateModal}
-            style={{
-              background: "var(--volt-lime)",
-              color: "#000",
-              border: "none",
-              borderRadius: "4px",
-              padding: "6px 14px",
-              fontWeight: "700",
-              fontFamily: "var(--font-mono)",
-              cursor: "pointer",
-            }}
-          >
-            SCHEDULE FIRST BLOCK
-          </button>
-        </div>
-      ) : (
-        <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
-          {blocks.map((block) => (
-            <TimeBlockItem
-              key={block.id}
-              block={block}
-              hasConflict={conflictIds.has(block.id)}
-              onToggleStatus={handleToggleStatus}
-              onEdit={openEditModal}
-              onDelete={handleDelete}
-            />
-          ))}
-        </div>
-      )}
-
-      {/* Modal: Schedule / Edit Block */}
-      {isModalOpen && (
-        <div
-          style={{
-            position: "fixed",
-            top: 0,
-            left: 0,
-            right: 0,
-            bottom: 0,
-            backgroundColor: "rgba(0, 0, 0, 0.75)",
-            backdropFilter: "blur(4px)",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            zIndex: 1000,
-            padding: "16px",
-          }}
-          onClick={closeModal}
-        >
-          <div
-            style={{
-              background: "var(--panel-module)",
-              border: "2px solid var(--volt-lime)",
-              borderRadius: "8px",
-              width: "100%",
-              maxWidth: "500px",
-              padding: "24px",
-              boxShadow: "0 8px 32px rgba(0,0,0,0.8)",
-            }}
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div
-              style={{
-                display: "flex",
-                justifyContent: "space-between",
-                alignItems: "center",
-                marginBottom: "20px",
-                borderBottom: "1px solid var(--milled-border)",
-                paddingBottom: "12px",
-              }}
-            >
-              <h3 style={{ margin: 0, fontSize: "16px", fontWeight: "800", color: "var(--volt-lime)", fontFamily: "var(--font-mono)" }}>
-                {editingBlock ? "[ MODIFY TIME BLOCK ]" : "[ ALLOCATE TIME BLOCK ]"}
-              </h3>
-              <button
-                type="button"
-                onClick={closeModal}
-                style={{
-                  background: "transparent",
-                  border: "none",
-                  color: "var(--fore-muted)",
-                  fontSize: "18px",
-                  cursor: "pointer",
-                }}
-              >
-                ✕
-              </button>
+        ) : (
+          <div className="plan-timeline" style={gridStyle}>
+            <div className="plan-timeline__gutter" aria-hidden="true">
+              {hours.map((h) => (
+                <span key={h} className="plan-timeline__hour mono">
+                  {hourLabel(h)}
+                </span>
+              ))}
             </div>
-
-            <form onSubmit={handleSave} style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
-              {/* Task Selection */}
-              <div>
-                <label style={{ display: "block", fontSize: "11px", color: "var(--fore-muted)", fontFamily: "var(--font-mono)", marginBottom: "6px" }}>
-                  ACTION TASK (OPTIONAL)
-                </label>
-                <select
-                  value={formTaskId}
-                  onChange={(e) => setFormTaskId(e.target.value)}
-                  style={{
-                    width: "100%",
-                    background: "var(--chassis-bg)",
-                    border: "1px solid var(--milled-border)",
-                    borderRadius: "4px",
-                    padding: "8px 10px",
-                    color: "var(--fore-primary)",
-                    fontSize: "12px",
-                  }}
-                >
-                  <option value="">(None - General Focus Block)</option>
-                  {actionTasks.map((t) => (
-                    <option key={t.id} value={t.id}>
-                      [{t.priority.toUpperCase()}] {t.title} {t.estimate_minutes ? `(${t.estimate_minutes}m)` : ""}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              {/* Start & End Times */}
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px" }}>
-                <div>
-                  <label style={{ display: "block", fontSize: "11px", color: "var(--fore-muted)", fontFamily: "var(--font-mono)", marginBottom: "6px" }}>
-                    START TIME (HH:MM) *
-                  </label>
-                  <input
-                    type="time"
-                    required
-                    value={formStartAt}
-                    onChange={(e) => setFormStartAt(e.target.value)}
-                    style={{
-                      width: "100%",
-                      background: "var(--chassis-bg)",
-                      border: "1px solid var(--milled-border)",
-                      borderRadius: "4px",
-                      padding: "8px 10px",
-                      color: "var(--fore-primary)",
-                      fontSize: "13px",
-                      fontFamily: "var(--font-mono)",
-                      boxSizing: "border-box",
-                    }}
-                  />
+            <div className="plan-timeline__track">
+              {hours.map((h) => (
+                <span key={h} className="plan-timeline__rule" aria-hidden="true" />
+              ))}
+              {showNow && (
+                <div className="plan-now" style={{ "--start": nowMinutes } as React.CSSProperties} aria-label="Current time">
+                  <span className="plan-now__dot" />
                 </div>
-
-                <div>
-                  <label style={{ display: "block", fontSize: "11px", color: "var(--fore-muted)", fontFamily: "var(--font-mono)", marginBottom: "6px" }}>
-                    END TIME (HH:MM) *
-                  </label>
-                  <input
-                    type="time"
-                    required
-                    value={formEndAt}
-                    onChange={(e) => setFormEndAt(e.target.value)}
-                    style={{
-                      width: "100%",
-                      background: "var(--chassis-bg)",
-                      border: "1px solid var(--milled-border)",
-                      borderRadius: "4px",
-                      padding: "8px 10px",
-                      color: "var(--fore-primary)",
-                      fontSize: "13px",
-                      fontFamily: "var(--font-mono)",
-                      boxSizing: "border-box",
-                    }}
+              )}
+              {sortedBlocks.map((block) => {
+                const pos = layout.get(block.id);
+                return (
+                  <TimeBlockItem
+                    key={block.id}
+                    block={block}
+                    hasConflict={conflictIds.has(block.id)}
+                    startMinutes={toMinutes(block.start_at)}
+                    spanMinutes={Math.max(15, blockSpan(block))}
+                    column={pos?.column}
+                    columns={pos?.columns}
+                    onToggleStatus={handleToggleStatus}
+                    onEdit={openEditModal}
+                    onDelete={handleDelete}
                   />
-                </div>
-              </div>
-
-              {/* Status */}
-              <div>
-                <label style={{ display: "block", fontSize: "11px", color: "var(--fore-muted)", fontFamily: "var(--font-mono)", marginBottom: "6px" }}>
-                  BLOCK STATUS
-                </label>
-                <select
-                  value={formStatus}
-                  onChange={(e) => setFormStatus(e.target.value)}
-                  style={{
-                    width: "100%",
-                    background: "var(--chassis-bg)",
-                    border: "1px solid var(--milled-border)",
-                    borderRadius: "4px",
-                    padding: "8px 10px",
-                    color: "var(--fore-primary)",
-                    fontSize: "12px",
-                    fontFamily: "var(--font-mono)",
-                  }}
-                >
-                  <option value="planned">PLANNED</option>
-                  <option value="completed">COMPLETED</option>
-                  <option value="skipped">SKIPPED</option>
-                  <option value="rescheduled">RESCHEDULED</option>
-                </select>
-              </div>
-
-              {/* Notes */}
-              <div>
-                <label style={{ display: "block", fontSize: "11px", color: "var(--fore-muted)", fontFamily: "var(--font-mono)", marginBottom: "6px" }}>
-                  INTENTION / NOTES
-                </label>
-                <input
-                  type="text"
-                  value={formNotes}
-                  onChange={(e) => setFormNotes(e.target.value)}
-                  placeholder="e.g. Deep focus mode, phone on DND, zero meetings"
-                  style={{
-                    width: "100%",
-                    background: "var(--chassis-bg)",
-                    border: "1px solid var(--milled-border)",
-                    borderRadius: "4px",
-                    padding: "8px 12px",
-                    color: "var(--fore-primary)",
-                    fontSize: "13px",
-                    boxSizing: "border-box",
-                  }}
-                />
-              </div>
-
-              {/* Buttons */}
-              <div style={{ display: "flex", justifyContent: "flex-end", gap: "10px", marginTop: "12px" }}>
-                <button
-                  type="button"
-                  onClick={closeModal}
-                  style={{
-                    background: "transparent",
-                    color: "var(--fore-muted)",
-                    border: "1px solid var(--milled-border)",
-                    borderRadius: "4px",
-                    padding: "8px 16px",
-                    fontFamily: "var(--font-mono)",
-                    fontSize: "12px",
-                    cursor: "pointer",
-                  }}
-                >
-                  CANCEL
-                </button>
-                <button
-                  type="submit"
-                  disabled={saving}
-                  style={{
-                    background: "var(--volt-lime)",
-                    color: "#000",
-                    border: "none",
-                    borderRadius: "4px",
-                    padding: "8px 18px",
-                    fontWeight: "800",
-                    fontFamily: "var(--font-mono)",
-                    fontSize: "12px",
-                    cursor: "pointer",
-                    boxShadow: "0 0 10px rgba(204, 255, 0, 0.3)",
-                  }}
-                >
-                  {saving ? "COMMITTING..." : editingBlock ? "SAVE CHANGES" : "ALLOCATE BLOCK"}
-                </button>
-              </div>
-            </form>
+                );
+              })}
+            </div>
           </div>
-        </div>
-      )}
+        )}
+      </Card>
 
-      {/* Adaptive Plan Proposal Modal */}
+      <Modal
+        open={isModalOpen}
+        onClose={closeModal}
+        title={editingBlock ? "Edit time block" : "Add time block"}
+        description={selectedDate}
+        footer={modalFooter}
+      >
+        <form className="stack" onSubmit={handleSave}>
+          <Field label="Task" hint="Optional. Leave empty for a general focus block.">
+            <Select value={formTaskId} onChange={(e) => setFormTaskId(e.target.value)}>
+              <option value="">No task</option>
+              {actionTasks.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.title} ({t.priority}
+                  {t.estimate_minutes ? `, ${t.estimate_minutes}m` : ""})
+                </option>
+              ))}
+            </Select>
+          </Field>
+          <div className="plan-form-row">
+            <Field label="Start">
+              <Input type="time" required data-autofocus value={formStartAt} onChange={(e) => setFormStartAt(e.target.value)} />
+            </Field>
+            <Field label="End">
+              <Input type="time" required value={formEndAt} onChange={(e) => setFormEndAt(e.target.value)} />
+            </Field>
+          </div>
+          <Field label="Status">
+            <Select value={formStatus} onChange={(e) => setFormStatus(e.target.value)}>
+              <option value="planned">Planned</option>
+              <option value="completed">Done</option>
+              <option value="skipped">Skipped</option>
+              <option value="rescheduled">Rescheduled</option>
+            </Select>
+          </Field>
+          <Field label="Intention or notes">
+            <Input value={formNotes} onChange={(e) => setFormNotes(e.target.value)} placeholder="e.g. Phone on do-not-disturb" />
+          </Field>
+          <button type="submit" hidden />
+        </form>
+      </Modal>
+
       <AdaptivePlanModal
         isOpen={isAdaptiveModalOpen}
         onClose={() => setIsAdaptiveModalOpen(false)}
@@ -725,6 +390,6 @@ export const DayPlannerSection: React.FC = () => {
         existingBlocks={blocks}
         onPlanApplied={loadBlocks}
       />
-    </section>
+    </div>
   );
 };

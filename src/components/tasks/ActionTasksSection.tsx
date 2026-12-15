@@ -12,8 +12,10 @@ import {
   ProjectDto,
 } from "../../types/api";
 import { FocusTask } from "../../types/ledger";
+import { todayKey } from "../../utils/date";
 import { TaskCard } from "./TaskCard";
 import { TaskQuickAdd } from "./TaskQuickAdd";
+import { Button, EmptyState, Field, Input, Modal, Select, SectionHeader, Skeleton, Tabs, Textarea, useConfirm, useToast } from "../ui";
 
 interface ActionTasksSectionProps {
   focusLanes?: FocusTask[];
@@ -41,10 +43,11 @@ export const ActionTasksSection: React.FC<ActionTasksSectionProps> = ({
   const [editEstimate, setEditEstimate] = useState<string>("");
   const [editDueDate, setEditDueDate] = useState<string>("");
   const [saving, setSaving] = useState(false);
+  const toast = useToast();
+  const confirm = useConfirm();
 
   const loadData = async () => {
     try {
-      setLoading(true);
       setError(null);
       const [fetchedTasks, fetchedProjects] = await Promise.all([
         fetchActionTasksApi(),
@@ -77,18 +80,26 @@ export const ActionTasksSection: React.FC<ActionTasksSectionProps> = ({
         completed_at: !isCompleted ? new Date().toISOString() : null,
       });
       await loadData();
+      if (!isCompleted) toast.success("Task completed");
     } catch (err: any) {
-      alert("Failed to update status: " + err.message);
+      toast.error("Could not update task: " + err.message);
     }
   };
 
   const handleDelete = async (id: string) => {
-    if (!confirm("Delete this task?")) return;
+    const ok = await confirm({
+      title: "Delete this task?",
+      body: "This cannot be undone.",
+      confirmLabel: "Delete",
+      tone: "danger",
+    });
+    if (!ok) return;
     try {
       await deleteActionTaskApi(id);
       await loadData();
+      toast.success("Task deleted");
     } catch (err: any) {
-      alert("Failed to delete task: " + err.message);
+      toast.error("Could not delete task: " + err.message);
     }
   };
 
@@ -126,472 +137,209 @@ export const ActionTasksSection: React.FC<ActionTasksSectionProps> = ({
       });
       closeEditModal();
       await loadData();
+      toast.success("Task updated");
     } catch (err: any) {
-      alert("Failed to save changes: " + err.message);
+      toast.error("Could not save changes: " + err.message);
     } finally {
       setSaving(false);
     }
   };
 
-  const todayStr = new Date().toISOString().split("T")[0];
+  const todayStr = todayKey();
+  const dueDay = (t: ActionTaskDto) => (t.due_at ? t.due_at.split("T")[0] : null);
 
   const filteredTasks = tasks.filter((t) => {
-    if (activeTab === "inbox") {
-      return t.status === "inbox";
-    }
+    if (activeTab === "inbox") return t.status === "inbox";
     if (activeTab === "today") {
-      if (t.status === "completed") return false;
-      return t.due_at && t.due_at.split("T")[0] <= todayStr;
+      const d = dueDay(t);
+      return t.status !== "completed" && t.status !== "archived" && d !== null && d <= todayStr;
     }
-    if (activeTab === "completed") {
-      return t.status === "completed";
-    }
-    if (activeTab === "all") {
-      return t.status !== "completed" && t.status !== "archived";
-    }
+    if (activeTab === "completed") return t.status === "completed";
+    if (activeTab === "all") return t.status !== "completed" && t.status !== "archived";
     return true;
   });
 
   const inboxCount = tasks.filter((t) => t.status === "inbox").length;
-  const dueTodayCount = tasks.filter(
-    (t) => t.status !== "completed" && t.due_at && t.due_at.split("T")[0] <= todayStr
-  ).length;
+  const dueTodayCount = tasks.filter((t) => {
+    const d = dueDay(t);
+    return t.status !== "completed" && t.status !== "archived" && d !== null && d <= todayStr;
+  }).length;
   const completedCount = tasks.filter((t) => t.status === "completed").length;
-  const totalActive = tasks.filter((t) => t.status !== "completed").length;
+  const totalActive = tasks.filter((t) => t.status !== "completed" && t.status !== "archived").length;
 
-  return (
-    <section className="section-block" style={{ padding: "1.5rem" }}>
-      {/* Header */}
-      <div
-        style={{
-          display: "flex",
-          justifyContent: "space-between",
-          alignItems: "center",
-          flexWrap: "wrap",
-          gap: "1rem",
-          marginBottom: "1.25rem",
-        }}
-      >
-        <div>
-          <h2 style={{ fontSize: "1.5rem", letterSpacing: "0.04em", margin: 0 }}>
-            ACTIONABLE TASKS
-          </h2>
-          <p style={{ margin: "0.25rem 0 0", fontSize: "0.85rem", color: "var(--ink-secondary)" }}>
-            Concrete deliverables mapped to projects, focus lanes, and execution schedules.
-          </p>
-        </div>
+  const groups: { key: string; title: string; items: ActionTaskDto[] }[] =
+    activeTab === "completed"
+      ? [{ key: "done", title: "Done", items: filteredTasks }]
+      : [
+          { key: "overdue", title: "Overdue", items: filteredTasks.filter((t) => { const d = dueDay(t); return d !== null && d < todayStr; }) },
+          { key: "today", title: "Today", items: filteredTasks.filter((t) => dueDay(t) === todayStr) },
+          { key: "upcoming", title: "Upcoming", items: filteredTasks.filter((t) => { const d = dueDay(t); return d !== null && d > todayStr; }) },
+          { key: "nodate", title: "No date", items: filteredTasks.filter((t) => dueDay(t) === null) },
+        ];
 
-        <div style={{ display: "flex", gap: "0.5rem" }}>
-          <span
-            style={{
-              fontFamily: "var(--font-mono)",
-              fontSize: "0.75rem",
-              background: "var(--panel-recessed)",
-              border: "1px solid var(--milled-border)",
-              padding: "0.35rem 0.65rem",
-              borderRadius: "var(--radius-xs)",
-              color: "var(--ink-secondary)",
-            }}
-          >
-            Hotkeys: <strong style={{ color: "var(--volt-lime)" }}>Ctrl+K</strong> to Quick-Capture
-          </span>
-        </div>
-      </div>
+  const renderCard = (t: ActionTaskDto) => (
+    <TaskCard
+      key={t.id}
+      task={t}
+      projects={projects}
+      focusLanes={focusLanes}
+      onToggleComplete={handleToggleComplete}
+      onEdit={openEditModal}
+      onDelete={handleDelete}
+      onSelectForTimer={onSelectForTimer}
+    />
+  );
 
-      {/* Telemetry KPI Strip */}
-      <div
-        style={{
-          display: "grid",
-          gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))",
-          gap: "0.85rem",
-          marginBottom: "1.25rem",
-        }}
-      >
-        <div style={{ background: "var(--panel-recessed)", border: "1px solid var(--milled-border)", borderRadius: "var(--radius-sm)", padding: "0.85rem" }}>
-          <span style={{ fontSize: "0.7rem", fontFamily: "var(--font-mono)", color: "var(--ink-secondary)", textTransform: "uppercase" }}>
-            Total Active
-          </span>
-          <div style={{ fontSize: "1.4rem", fontWeight: 800, color: "var(--ink-pure)", fontFamily: "var(--font-mono)", marginTop: "0.2rem" }}>
-            {totalActive}
-          </div>
-        </div>
-
-        <div style={{ background: "var(--panel-recessed)", border: "1px solid var(--milled-border)", borderRadius: "var(--radius-sm)", padding: "0.85rem" }}>
-          <span style={{ fontSize: "0.7rem", fontFamily: "var(--font-mono)", color: "var(--ink-secondary)", textTransform: "uppercase" }}>
-            Inbox Queue
-          </span>
-          <div style={{ fontSize: "1.4rem", fontWeight: 800, color: "var(--chrono-cyan)", fontFamily: "var(--font-mono)", marginTop: "0.2rem" }}>
-            {inboxCount}
-          </div>
-        </div>
-
-        <div style={{ background: "var(--panel-recessed)", border: "1px solid var(--milled-border)", borderRadius: "var(--radius-sm)", padding: "0.85rem" }}>
-          <span style={{ fontSize: "0.7rem", fontFamily: "var(--font-mono)", color: "var(--ink-secondary)", textTransform: "uppercase" }}>
-            Due Today / Overdue
-          </span>
-          <div style={{ fontSize: "1.4rem", fontWeight: 800, color: dueTodayCount > 0 ? "var(--hazard-orange)" : "var(--signal-green)", fontFamily: "var(--font-mono)", marginTop: "0.2rem" }}>
-            {dueTodayCount}
-          </div>
-        </div>
-
-        <div style={{ background: "var(--panel-recessed)", border: "1px solid var(--milled-border)", borderRadius: "var(--radius-sm)", padding: "0.85rem" }}>
-          <span style={{ fontSize: "0.7rem", fontFamily: "var(--font-mono)", color: "var(--ink-secondary)", textTransform: "uppercase" }}>
-            Completed
-          </span>
-          <div style={{ fontSize: "1.4rem", fontWeight: 800, color: "var(--signal-green)", fontFamily: "var(--font-mono)", marginTop: "0.2rem" }}>
-            {completedCount}
-          </div>
-        </div>
-      </div>
-
-      {/* Inline Quick Add */}
-      <div style={{ marginBottom: "1.5rem" }}>
-        <TaskQuickAdd
-          projects={projects}
-          focusLanes={focusLanes}
-          onAddTask={handleAddTask}
-        />
-      </div>
-
-      {/* View Tabs */}
-      <div
-        style={{
-          display: "flex",
-          gap: "0.5rem",
-          marginBottom: "1.25rem",
-          borderBottom: "1px solid var(--milled-border)",
-          paddingBottom: "0.75rem",
-          overflowX: "auto",
-        }}
-      >
-        {[
-          { key: "all", label: `Active (${totalActive})` },
-          { key: "inbox", label: `Inbox (${inboxCount})` },
-          { key: "today", label: `Today (${dueTodayCount})` },
-          { key: "by_project", label: "By Project" },
-          { key: "completed", label: `Done (${completedCount})` },
-        ].map((tab) => (
-          <button
-            key={tab.key}
-            type="button"
-            className="btn"
-            style={{
-              padding: "0.35rem 0.85rem",
-              fontSize: "0.8rem",
-              fontFamily: "var(--font-mono)",
-              textTransform: "uppercase",
-              borderRadius: "var(--radius-xs)",
-              background: activeTab === tab.key ? "var(--volt-lime)" : "var(--panel-module)",
-              color: activeTab === tab.key ? "var(--chassis-base)" : "var(--ink-primary)",
-              border: `1px solid ${activeTab === tab.key ? "var(--volt-lime)" : "var(--milled-border)"}`,
-              fontWeight: activeTab === tab.key ? 800 : 500,
-              cursor: "pointer",
-              whiteSpace: "nowrap",
-            }}
-            onClick={() => setActiveTab(tab.key as any)}
-          >
-            {tab.label}
-          </button>
+  const renderByProject = () => {
+    const open = tasks.filter((t) => t.status !== "completed" && t.status !== "archived");
+    const unassigned = open.filter((t) => !t.project_id || !projects.some((p) => p.id === t.project_id));
+    const sections = [
+      ...projects.map((p) => ({ key: p.id, title: p.name, color: p.color, items: open.filter((t) => t.project_id === p.id) })),
+      { key: "none", title: "No project", color: undefined as string | undefined, items: unassigned },
+    ].filter((g) => g.items.length > 0);
+    if (sections.length === 0) {
+      return <EmptyState icon="folder" title="Nothing to show" body="Open tasks grouped by project will appear here." />;
+    }
+    return (
+      <div className="task-groups">
+        {sections.map((g) => (
+          <section key={g.key} className="task-group" style={g.color ? ({ "--task-color": g.color } as React.CSSProperties) : undefined}>
+            <SectionHeader level={3} title={g.title} count={g.items.length} />
+            <div className="task-list">{g.items.map(renderCard)}</div>
+          </section>
         ))}
       </div>
+    );
+  };
 
-      {/* Task List Rendering */}
+  const emptyCopy: Record<string, { title: string; body: string }> = {
+    all: { title: "No open tasks", body: "Add one above and press Enter." },
+    inbox: { title: "Inbox is clear", body: "New captures land here until you plan them." },
+    today: { title: "Nothing due today", body: "Tasks due today or overdue show up here." },
+    completed: { title: "Nothing completed yet", body: "Finished tasks are collected here." },
+    by_project: { title: "Nothing to show", body: "" },
+  };
+
+  return (
+    <div className="task-page">
+      <TaskQuickAdd projects={projects} focusLanes={focusLanes} onAddTask={handleAddTask} />
+
+      <Tabs
+        label="Task views"
+        value={activeTab}
+        onChange={(v) => setActiveTab(v as typeof activeTab)}
+        items={[
+          { value: "all", label: "Active", count: totalActive },
+          { value: "inbox", label: "Inbox", count: inboxCount },
+          { value: "today", label: "Due today", count: dueTodayCount },
+          { value: "by_project", label: "By project" },
+          { value: "completed", label: "Done", count: completedCount },
+        ]}
+        className="task-tabs"
+      />
+
       {loading ? (
-        <div style={{ padding: "3rem", textAlign: "center", color: "var(--ink-secondary)", fontFamily: "var(--font-mono)" }}>
-          LOADING TASK LEDGER...
-        </div>
-      ) : error ? (
-        <div style={{ padding: "1rem", color: "var(--stamp-crimson)", background: "rgba(255, 23, 68, 0.1)", borderRadius: "var(--radius-xs)" }}>
-          {error}
-        </div>
-      ) : activeTab === "by_project" ? (
-        // Grouped by project view
-        <div style={{ display: "flex", flexDirection: "column", gap: "1.5rem" }}>
-          {projects.map((proj) => {
-            const projTasks = tasks.filter(
-              (t) => t.project_id === proj.id && t.status !== "completed"
-            );
-            if (projTasks.length === 0) return null;
-
-            return (
-              <div key={proj.id} style={{ display: "flex", flexDirection: "column", gap: "0.75rem" }}>
-                <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
-                  <span style={{ width: "12px", height: "12px", borderRadius: "50%", background: proj.color || "#3b82f6" }} />
-                  <h3 style={{ margin: 0, fontSize: "1.1rem" }}>{proj.name}</h3>
-                  <span style={{ fontSize: "0.75rem", fontFamily: "var(--font-mono)", color: "var(--ink-secondary)" }}>
-                    ({projTasks.length} active)
-                  </span>
-                </div>
-                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(320px, 1fr))", gap: "0.75rem" }}>
-                  {projTasks.map((t) => (
-                    <TaskCard
-                      key={t.id}
-                      task={t}
-                      projects={projects}
-                      focusLanes={focusLanes}
-                      onToggleComplete={handleToggleComplete}
-                      onEdit={openEditModal}
-                      onDelete={handleDelete}
-                      onSelectForTimer={onSelectForTimer}
-                    />
-                  ))}
-                </div>
-              </div>
-            );
-          })}
-
-          {/* Unassigned tasks group */}
-          {(() => {
-            const unassigned = tasks.filter((t) => !t.project_id && t.status !== "completed");
-            if (unassigned.length === 0) return null;
-            return (
-              <div style={{ display: "flex", flexDirection: "column", gap: "0.75rem" }}>
-                <h3 style={{ margin: 0, fontSize: "1.1rem", color: "var(--ink-secondary)" }}>
-                  Unassigned Initiatives ({unassigned.length})
-                </h3>
-                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(320px, 1fr))", gap: "0.75rem" }}>
-                  {unassigned.map((t) => (
-                    <TaskCard
-                      key={t.id}
-                      task={t}
-                      projects={projects}
-                      focusLanes={focusLanes}
-                      onToggleComplete={handleToggleComplete}
-                      onEdit={openEditModal}
-                      onDelete={handleDelete}
-                      onSelectForTimer={onSelectForTimer}
-                    />
-                  ))}
-                </div>
-              </div>
-            );
-          })()}
-        </div>
-      ) : filteredTasks.length === 0 ? (
-        <div
-          style={{
-            padding: "3rem",
-            textAlign: "center",
-            background: "var(--panel-module)",
-            borderRadius: "var(--radius-md)",
-            border: "1px dashed var(--milled-border)",
-            color: "var(--ink-secondary)",
-          }}
-        >
-          No tasks found in this view. Use the quick-add bar above to create one.
-        </div>
-      ) : (
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(320px, 1fr))", gap: "0.75rem" }}>
-          {filteredTasks.map((t) => (
-            <TaskCard
-              key={t.id}
-              task={t}
-              projects={projects}
-              focusLanes={focusLanes}
-              onToggleComplete={handleToggleComplete}
-              onEdit={openEditModal}
-              onDelete={handleDelete}
-              onSelectForTimer={onSelectForTimer}
-            />
+        <div className="stack stack--sm" aria-busy="true" aria-label="Loading tasks">
+          {[0, 1, 2, 3].map((i) => (
+            <Skeleton key={i} height={52} />
           ))}
         </div>
-      )}
-
-      {/* Edit Task Modal */}
-      {editingTask && (
-        <div
-          style={{
-            position: "fixed",
-            top: 0,
-            left: 0,
-            right: 0,
-            bottom: 0,
-            backgroundColor: "rgba(0, 0, 0, 0.8)",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            zIndex: 1000,
-            backdropFilter: "blur(4px)",
-          }}
-          onClick={closeEditModal}
-        >
-          <div
-            style={{
-              background: "var(--panel-module)",
-              border: "1px solid var(--milled-border-light)",
-              borderRadius: "var(--radius-md)",
-              width: "100%",
-              maxWidth: "500px",
-              padding: "1.75rem",
-              boxShadow: "var(--shadow-bevel)",
-            }}
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "1.25rem" }}>
-              <h3 style={{ margin: 0, fontSize: "1.2rem", color: "var(--ink-pure)" }}>EDIT ACTION TASK</h3>
-              <button
-                type="button"
-                onClick={closeEditModal}
-                style={{ background: "transparent", border: "none", color: "var(--ink-muted)", fontSize: "1.2rem", cursor: "pointer" }}
-              >
-                ✕
-              </button>
-            </div>
-
-            <form onSubmit={handleSaveEdit} style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
-              <div>
-                <label style={{ display: "block", fontSize: "0.75rem", fontFamily: "var(--font-mono)", color: "var(--ink-secondary)", marginBottom: "0.3rem" }}>
-                  TITLE *
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={editTitle}
-                  onChange={(e) => setEditTitle(e.target.value)}
-                  style={{
-                    width: "100%",
-                    background: "var(--panel-recessed)",
-                    border: "1px solid var(--milled-border)",
-                    color: "var(--ink-pure)",
-                    padding: "0.55rem 0.75rem",
-                    borderRadius: "var(--radius-xs)",
-                  }}
-                />
-              </div>
-
-              <div>
-                <label style={{ display: "block", fontSize: "0.75rem", fontFamily: "var(--font-mono)", color: "var(--ink-secondary)", marginBottom: "0.3rem" }}>
-                  DESCRIPTION
-                </label>
-                <textarea
-                  rows={3}
-                  value={editDescription}
-                  onChange={(e) => setEditDescription(e.target.value)}
-                  style={{
-                    width: "100%",
-                    background: "var(--panel-recessed)",
-                    border: "1px solid var(--milled-border)",
-                    color: "var(--ink-pure)",
-                    padding: "0.55rem 0.75rem",
-                    borderRadius: "var(--radius-xs)",
-                    fontFamily: "var(--font-body)",
-                  }}
-                />
-              </div>
-
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "1rem" }}>
-                <div>
-                  <label style={{ display: "block", fontSize: "0.75rem", fontFamily: "var(--font-mono)", color: "var(--ink-secondary)", marginBottom: "0.3rem" }}>
-                    PRIORITY
-                  </label>
-                  <select
-                    value={editPriority}
-                    onChange={(e) => setEditPriority(e.target.value as any)}
-                    style={{ width: "100%", background: "var(--panel-recessed)", border: "1px solid var(--milled-border)", color: "var(--ink-pure)", padding: "0.5rem" }}
-                  >
-                    <option value="low">LOW</option>
-                    <option value="medium">MEDIUM</option>
-                    <option value="high">HIGH</option>
-                    <option value="urgent">URGENT</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label style={{ display: "block", fontSize: "0.75rem", fontFamily: "var(--font-mono)", color: "var(--ink-secondary)", marginBottom: "0.3rem" }}>
-                    STATUS
-                  </label>
-                  <select
-                    value={editStatus}
-                    onChange={(e) => setEditStatus(e.target.value as any)}
-                    style={{ width: "100%", background: "var(--panel-recessed)", border: "1px solid var(--milled-border)", color: "var(--ink-pure)", padding: "0.5rem" }}
-                  >
-                    <option value="inbox">INBOX</option>
-                    <option value="ready">READY</option>
-                    <option value="in_progress">IN PROGRESS</option>
-                    <option value="blocked">BLOCKED</option>
-                    <option value="completed">COMPLETED</option>
-                  </select>
-                </div>
-              </div>
-
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "1rem" }}>
-                <div>
-                  <label style={{ display: "block", fontSize: "0.75rem", fontFamily: "var(--font-mono)", color: "var(--ink-secondary)", marginBottom: "0.3rem" }}>
-                    PROJECT
-                  </label>
-                  <select
-                    value={editProjectId}
-                    onChange={(e) => setEditProjectId(e.target.value)}
-                    style={{ width: "100%", background: "var(--panel-recessed)", border: "1px solid var(--milled-border)", color: "var(--ink-pure)", padding: "0.5rem" }}
-                  >
-                    <option value="">(None)</option>
-                    {projects.map((p) => (
-                      <option key={p.id} value={p.id}>{p.name}</option>
-                    ))}
-                  </select>
-                </div>
-
-                <div>
-                  <label style={{ display: "block", fontSize: "0.75rem", fontFamily: "var(--font-mono)", color: "var(--ink-secondary)", marginBottom: "0.3rem" }}>
-                    FOCUS LANE
-                  </label>
-                  <select
-                    value={editFocusTaskId}
-                    onChange={(e) => setEditFocusTaskId(e.target.value)}
-                    style={{ width: "100%", background: "var(--panel-recessed)", border: "1px solid var(--milled-border)", color: "var(--ink-pure)", padding: "0.5rem" }}
-                  >
-                    <option value="">(None)</option>
-                    {focusLanes.map((l) => (
-                      <option key={l.id} value={l.id}>{l.name}</option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "1rem" }}>
-                <div>
-                  <label style={{ display: "block", fontSize: "0.75rem", fontFamily: "var(--font-mono)", color: "var(--ink-secondary)", marginBottom: "0.3rem" }}>
-                    ESTIMATE (MINUTES)
-                  </label>
-                  <input
-                    type="number"
-                    value={editEstimate}
-                    onChange={(e) => setEditEstimate(e.target.value)}
-                    placeholder="e.g. 45"
-                    style={{ width: "100%", background: "var(--panel-recessed)", border: "1px solid var(--milled-border)", color: "var(--ink-pure)", padding: "0.5rem" }}
-                  />
-                </div>
-
-                <div>
-                  <label style={{ display: "block", fontSize: "0.75rem", fontFamily: "var(--font-mono)", color: "var(--ink-secondary)", marginBottom: "0.3rem" }}>
-                    DUE DATE
-                  </label>
-                  <input
-                    type="date"
-                    value={editDueDate}
-                    onChange={(e) => setEditDueDate(e.target.value)}
-                    style={{ width: "100%", background: "var(--panel-recessed)", border: "1px solid var(--milled-border)", color: "var(--ink-pure)", padding: "0.5rem" }}
-                  />
-                </div>
-              </div>
-
-              <div style={{ display: "flex", justifyContent: "flex-end", gap: "0.75rem", marginTop: "1rem" }}>
-                <button type="button" className="btn btn-secondary" onClick={closeEditModal} disabled={saving}>
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="btn btn-primary"
-                  disabled={saving}
-                  style={{ background: "var(--volt-lime)", color: "var(--chassis-base)", fontWeight: 700 }}
-                >
-                  {saving ? "SAVING..." : "UPDATE TASK"}
-                </button>
-              </div>
-            </form>
-          </div>
+      ) : error ? (
+        <EmptyState
+          icon="cloud-off"
+          title="Could not load tasks"
+          body={error}
+          action={<Button onClick={loadData}>Try again</Button>}
+        />
+      ) : activeTab === "by_project" ? (
+        renderByProject()
+      ) : filteredTasks.length === 0 ? (
+        <EmptyState icon="check" title={emptyCopy[activeTab].title} body={emptyCopy[activeTab].body} />
+      ) : (
+        <div className="task-groups">
+          {groups
+            .filter((g) => g.items.length > 0)
+            .map((g) => (
+              <section key={g.key} className={`task-group task-group--${g.key}`}>
+                {(groups.filter((x) => x.items.length > 0).length > 1 || g.key === "overdue") && (
+                  <SectionHeader level={3} title={g.title} count={g.items.length} />
+                )}
+                <div className="task-list">{g.items.map(renderCard)}</div>
+              </section>
+            ))}
         </div>
       )}
-    </section>
+
+      <Modal
+        open={Boolean(editingTask)}
+        onClose={closeEditModal}
+        title="Edit task"
+        disableOverlayClose
+        footer={
+          <>
+            <Button variant="ghost" onClick={closeEditModal} disabled={saving}>
+              Cancel
+            </Button>
+            <Button type="submit" form="task-edit-form" variant="primary" pillar="focus" loading={saving}>
+              Save changes
+            </Button>
+          </>
+        }
+      >
+        <form id="task-edit-form" className="task-form" onSubmit={handleSaveEdit}>
+          <Field label="Title">
+            <Input data-autofocus required value={editTitle} onChange={(e) => setEditTitle(e.target.value)} />
+          </Field>
+          <Field label="Description">
+            <Textarea rows={3} value={editDescription} onChange={(e) => setEditDescription(e.target.value)} />
+          </Field>
+          <div className="task-form__row">
+            <Field label="Priority">
+              <Select value={editPriority} onChange={(e) => setEditPriority(e.target.value as any)}>
+                <option value="low">Low</option>
+                <option value="medium">Medium</option>
+                <option value="high">High</option>
+                <option value="urgent">Urgent</option>
+              </Select>
+            </Field>
+            <Field label="Status">
+              <Select value={editStatus} onChange={(e) => setEditStatus(e.target.value as any)}>
+                <option value="inbox">Inbox</option>
+                <option value="ready">Ready</option>
+                <option value="in_progress">In progress</option>
+                <option value="blocked">Blocked</option>
+                <option value="completed">Completed</option>
+              </Select>
+            </Field>
+          </div>
+          <div className="task-form__row">
+            <Field label="Project">
+              <Select value={editProjectId} onChange={(e) => setEditProjectId(e.target.value)}>
+                <option value="">None</option>
+                {projects.map((p) => (
+                  <option key={p.id} value={p.id}>{p.name}</option>
+                ))}
+              </Select>
+            </Field>
+            <Field label="Focus lane">
+              <Select value={editFocusTaskId} onChange={(e) => setEditFocusTaskId(e.target.value)}>
+                <option value="">None</option>
+                {focusLanes.map((l) => (
+                  <option key={l.id} value={l.id}>{l.name}</option>
+                ))}
+              </Select>
+            </Field>
+          </div>
+          <div className="task-form__row">
+            <Field label="Estimate (minutes)">
+              <Input type="number" inputMode="numeric" enterKeyHint="done" min="0" value={editEstimate} onChange={(e) => setEditEstimate(e.target.value)} placeholder="45" />
+            </Field>
+            <Field label="Due date">
+              <Input type="date" value={editDueDate} onChange={(e) => setEditDueDate(e.target.value)} />
+            </Field>
+          </div>
+        </form>
+      </Modal>
+    </div>
   );
 };

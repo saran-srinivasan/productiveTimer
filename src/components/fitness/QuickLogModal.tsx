@@ -1,6 +1,7 @@
 import React, { FormEvent } from "react";
 import { intensityOptions, workoutPresets } from "../../constants";
 import { WorkoutKind } from "../../types/ledger";
+import { Button, Field, Input, Modal, Select, Tabs } from "../ui";
 
 interface QuickLogModalProps {
   isOpen: boolean;
@@ -38,8 +39,6 @@ export const QuickLogModal: React.FC<QuickLogModalProps> = ({
   addWorkout,
   workoutForm,
 }) => {
-  if (!isOpen) return null;
-
   const isStrength = workoutForm.workoutKind === "strength";
   const presets = workoutPresets[workoutForm.workoutKind];
 
@@ -49,179 +48,143 @@ export const QuickLogModal: React.FC<QuickLogModalProps> = ({
   };
 
   return (
-    <div className="gym-modal-backdrop" role="dialog" aria-modal="true" aria-label="Quick Log Workout">
-      <form className="gym-modal-card" onSubmit={handleSubmit}>
-        <div className="gym-modal-head">
-          <div>
-            <p className="eyebrow">FAST ENTRY</p>
-            <h3>+ Quick Log Workout</h3>
-          </div>
-          <button type="button" className="gym-icon-btn" onClick={onClose} aria-label="Close modal">
-            ✕
-          </button>
-        </div>
+    <Modal
+      open={isOpen}
+      onClose={onClose}
+      title="Quick log"
+      description="Add a workout without starting a live session."
+      footer={
+        <>
+          <Button variant="ghost" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button type="submit" form="gym-quick-log" variant="primary" icon="check">
+            Log entry
+          </Button>
+        </>
+      }
+    >
+      <form id="gym-quick-log" className="stack" onSubmit={handleSubmit}>
+        <Tabs<WorkoutKind>
+          label="Workout type"
+          value={workoutForm.workoutKind}
+          onChange={workoutForm.setWorkoutKind}
+          items={[
+            { value: "strength", label: "Strength" },
+            { value: "cardio", label: "Cardio" },
+          ]}
+        />
 
-        <div className="gym-modal-body">
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "8px" }}>
-            <button
-              type="button"
-              className={`gym-btn ${isStrength ? "gym-btn-primary" : ""}`}
-              onClick={() => workoutForm.setWorkoutKind("strength")}
-            >
-              🏋️ Strength
-            </button>
-            <button
-              type="button"
-              className={`gym-btn ${!isStrength ? "gym-btn-orange" : ""}`}
-              onClick={() => workoutForm.setWorkoutKind("cardio")}
-            >
-              ⚡ Cardio
-            </button>
-          </div>
-
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px" }}>
-            <label className="gym-field-label">
-              <span>Date</span>
-              <input
-                type="date"
-                className="gym-input"
-                value={workoutForm.workoutDate}
-                onChange={(e) => workoutForm.setWorkoutDate(e.target.value)}
-              />
-            </label>
-
-            <label className="gym-field-label">
-              <span>Intensity</span>
-              <select
-                className="gym-select"
-                value={workoutForm.workoutIntensity}
-                onChange={(e) => workoutForm.setWorkoutIntensity(e.target.value)}
-              >
-                {intensityOptions.map((opt) => (
-                  <option key={opt} value={opt}>
-                    {opt}
-                  </option>
-                ))}
-              </select>
-            </label>
-          </div>
-
-          <label className="gym-field-label">
-            <span>Exercise / Activity</span>
-            <select
-              className="gym-select"
-              value={workoutForm.workoutExercise}
-              onChange={(e) => workoutForm.setWorkoutExercise(e.target.value)}
-            >
-              {presets.map((ex) => (
-                <option key={ex} value={ex}>
-                  {ex}
+        <div className="gym-form-grid">
+          <Field label="Date">
+            <Input type="date" value={workoutForm.workoutDate} onChange={(e) => workoutForm.setWorkoutDate(e.target.value)} />
+          </Field>
+          <Field label="Intensity">
+            <Select value={workoutForm.workoutIntensity} onChange={(e) => workoutForm.setWorkoutIntensity(e.target.value)}>
+              {intensityOptions.map((opt) => (
+                <option key={opt} value={opt}>
+                  {opt}
                 </option>
               ))}
-              <option value="Custom">Custom...</option>
-            </select>
-          </label>
+            </Select>
+          </Field>
+        </div>
 
-          {workoutForm.workoutExercise === "Custom" && (
-            <label className="gym-field-label">
-              <span>Custom Name</span>
-              <input
-                type="text"
-                className="gym-input"
-                placeholder="Enter exercise name..."
-                value={workoutForm.customWorkoutExercise}
-                onChange={(e) => workoutForm.setCustomWorkoutExercise(e.target.value)}
-                required
-              />
-            </label>
-          )}
+        <Field label="Exercise or activity">
+          <Select value={workoutForm.workoutExercise} onChange={(e) => workoutForm.setWorkoutExercise(e.target.value)}>
+            {presets.map((ex) => (
+              <option key={ex} value={ex}>
+                {ex}
+              </option>
+            ))}
+            <option value="Custom">Custom...</option>
+          </Select>
+        </Field>
 
-          {isStrength ? (
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: "10px" }}>
-              <label className="gym-field-label">
-                <span>Sets</span>
-                <input
-                  type="number"
-                  inputMode="numeric"
-                  min={1}
-                  className="gym-input"
-                  value={workoutForm.workoutSets}
-                  onChange={(e) => workoutForm.setWorkoutSets(e.target.value)}
-                />
-              </label>
-              <label className="gym-field-label">
-                <span>Reps</span>
-                <input
-                  type="number"
-                  inputMode="numeric"
-                  min={1}
-                  className="gym-input"
-                  value={workoutForm.workoutReps}
-                  onChange={(e) => workoutForm.setWorkoutReps(e.target.value)}
-                />
-              </label>
-              <label className="gym-field-label">
-                <span>Weight (kg)</span>
-                <input
-                  type="number"
-                  inputMode="decimal"
-                  step="0.5"
-                  min={0}
-                  className="gym-input"
-                  value={workoutForm.workoutWeight}
-                  onChange={(e) => workoutForm.setWorkoutWeight(e.target.value)}
-                />
-              </label>
-            </div>
-          ) : (
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px" }}>
-              <label className="gym-field-label">
-                <span>Duration (min)</span>
-                <input
-                  type="number"
-                  inputMode="numeric"
-                  min={1}
-                  className="gym-input"
-                  value={workoutForm.cardioMinutes}
-                  onChange={(e) => workoutForm.setCardioMinutes(e.target.value)}
-                />
-              </label>
-              <label className="gym-field-label">
-                <span>Distance (km)</span>
-                <input
-                  type="number"
-                  inputMode="decimal"
-                  step="0.1"
-                  min={0}
-                  className="gym-input"
-                  value={workoutForm.cardioDistance}
-                  onChange={(e) => workoutForm.setCardioDistance(e.target.value)}
-                />
-              </label>
-            </div>
-          )}
-
-          <label className="gym-field-label">
-            <span>Note (optional)</span>
-            <input
-              type="text"
-              className="gym-input"
-              placeholder="Pace, feeling, or cues..."
-              value={workoutForm.workoutNote}
-              onChange={(e) => workoutForm.setWorkoutNote(e.target.value)}
+        {workoutForm.workoutExercise === "Custom" && (
+          <Field label="Custom name">
+            <Input
+              placeholder="Exercise name"
+              value={workoutForm.customWorkoutExercise}
+              onChange={(e) => workoutForm.setCustomWorkoutExercise(e.target.value)}
+              required
             />
-          </label>
-        </div>
+          </Field>
+        )}
 
-        <div className="gym-modal-foot">
-          <button type="button" className="gym-btn" onClick={onClose}>
-            Cancel
-          </button>
-          <button type="submit" className="gym-btn gym-btn-primary">
-            ✓ Log Entry
-          </button>
-        </div>
+        {isStrength ? (
+          <div className="gym-form-grid gym-form-grid--3">
+            <Field label="Sets">
+              <Input
+                type="number"
+                inputMode="numeric"
+                enterKeyHint="done"
+                min={1}
+                className="mono"
+                value={workoutForm.workoutSets}
+                onChange={(e) => workoutForm.setWorkoutSets(e.target.value)}
+              />
+            </Field>
+            <Field label="Reps">
+              <Input
+                type="number"
+                inputMode="numeric"
+                enterKeyHint="done"
+                min={1}
+                className="mono"
+                value={workoutForm.workoutReps}
+                onChange={(e) => workoutForm.setWorkoutReps(e.target.value)}
+              />
+            </Field>
+            <Field label="Weight (kg)">
+              <Input
+                type="number"
+                inputMode="decimal"
+                enterKeyHint="done"
+                step="0.5"
+                min={0}
+                className="mono"
+                value={workoutForm.workoutWeight}
+                onChange={(e) => workoutForm.setWorkoutWeight(e.target.value)}
+              />
+            </Field>
+          </div>
+        ) : (
+          <div className="gym-form-grid">
+            <Field label="Duration (min)">
+              <Input
+                type="number"
+                inputMode="numeric"
+                enterKeyHint="done"
+                min={1}
+                className="mono"
+                value={workoutForm.cardioMinutes}
+                onChange={(e) => workoutForm.setCardioMinutes(e.target.value)}
+              />
+            </Field>
+            <Field label="Distance (km)">
+              <Input
+                type="number"
+                inputMode="decimal"
+                enterKeyHint="done"
+                step="0.1"
+                min={0}
+                className="mono"
+                value={workoutForm.cardioDistance}
+                onChange={(e) => workoutForm.setCardioDistance(e.target.value)}
+              />
+            </Field>
+          </div>
+        )}
+
+        <Field label="Note (optional)">
+          <Input
+            placeholder="Pace, feeling or cues"
+            value={workoutForm.workoutNote}
+            onChange={(e) => workoutForm.setWorkoutNote(e.target.value)}
+          />
+        </Field>
       </form>
-    </div>
+    </Modal>
   );
 };

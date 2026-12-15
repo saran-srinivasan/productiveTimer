@@ -9,16 +9,13 @@ interface LogRowProps {
 
 export function LogRow({ session, task }: LogRowProps) {
   return (
-    <div className="log-row">
-      <span
-        className="log-row-bar"
-        style={{ background: task?.color ?? "var(--volt-lime)" }}
-      />
-      <div className="log-row-content">
-        <strong>{task?.name ?? "Archived Lane"}</strong>
-        <p>{session.note || "Focused work session logged"}</p>
+    <div className="focus-log" style={task?.color ? ({ "--focus-color": task.color } as React.CSSProperties) : undefined}>
+      <span className="focus-log__bar" aria-hidden="true" />
+      <div className="focus-log__body">
+        <strong className="truncate">{task?.name ?? "Archived lane"}</strong>
+        <p className="focus-log__note truncate">{session.note || "Focus session"}</p>
       </div>
-      <time>{formatDuration(session.seconds)}</time>
+      <time className="focus-log__time num">{formatDuration(session.seconds)}</time>
     </div>
   );
 }
