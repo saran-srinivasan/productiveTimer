@@ -1,6 +1,6 @@
 import { starterTasks } from "../constants";
 import { FocusTask, LedgerData, WorkoutEntry, TaskCompletion, FocusSession, WorkoutKind } from "../types/ledger";
-import { todayKey } from "./date";
+import { parseTimestamp, todayKey } from "./date";
 
 export const safeId = (): string => {
   if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
@@ -202,7 +202,7 @@ export const canonicalizeData = (raw?: Partial<LedgerData> | null): LedgerData =
       };
     })
     .filter((w): w is WorkoutEntry => w !== null)
-    .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+    .sort((a, b) => parseTimestamp(b.createdAt).getTime() - parseTimestamp(a.createdAt).getTime());
 
   const activeTaskId = raw?.active
     ? (taskIdMap.get(raw.active.taskId) ?? raw.active.taskId)
@@ -229,7 +229,7 @@ export const canonicalizeData = (raw?: Partial<LedgerData> | null): LedgerData =
       };
     })
     .filter((c): c is TaskCompletion => c !== null)
-    .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+    .sort((a, b) => parseTimestamp(b.createdAt).getTime() - parseTimestamp(a.createdAt).getTime());
 
   return {
     tasks: [...tasksByName.values()],

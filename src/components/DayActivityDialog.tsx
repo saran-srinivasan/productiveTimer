@@ -1,8 +1,8 @@
-import React, { useEffect, useRef, useState, useMemo, FormEvent } from "react";
+import React, { useEffect, useState, useMemo, FormEvent } from "react";
 import { formatDuration, formatLoad } from "../utils/format";
-import { getTaskStampIcon } from "../utils/ledger";
+import { parseTimestamp } from "../utils/date";
 import { FocusSession, FocusTask, WorkoutEntry } from "../types/ledger";
-import { WorkoutRow } from "./WorkoutRow";
+import { Badge, Button, Chip, Field, Icon, IconButton, Input, Modal, ProgressBar, StatTile, useToast } from "./ui";
 
 export interface DayActivityDialogProps {
   date: string | null;
@@ -44,7 +44,7 @@ const formatHeaderDate = (dateStr: string): string => {
 const formatSessionTime = (isoString?: string): string => {
   if (!isoString) return "";
   try {
-    const d = new Date(isoString);
+    const d = parseTimestamp(isoString);
     if (isNaN(d.getTime())) return "";
     return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
   } catch {
@@ -68,7 +68,7 @@ export function DayActivityDialog({
   onDeleteWorkout,
   onAddDirectSession,
 }: DayActivityDialogProps) {
-  const closeBtnRef = useRef<HTMLButtonElement>(null);
+  const toast = useToast();
   const [quickMinutes, setQuickMinutes] = useState<number | string>(
     task?.targetMinutes || 25,
   );
@@ -80,16 +80,6 @@ export function DayActivityDialog({
       setQuickMinutes(task.targetMinutes);
     }
   }, [task?.id, task?.targetMinutes]);
-
-  useEffect(() => {
-    if (!date) return undefined;
-    closeBtnRef.current?.focus();
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [date, onClose]);
 
   // All sessions recorded on this exact date
   const dateSessions = useMemo(() => {
@@ -141,8 +131,7 @@ export function DayActivityDialog({
         /\b(gym|workout|lift|fitness|iron|strength|exercise|weights)\b/i.test(
           t.name,
         ) ||
-        t.id === "task-gym" ||
-        t.icon === "🏋️",
+        t.id === "task-gym",
     );
   }, [tasks]);
 
@@ -175,14 +164,12 @@ export function DayActivityDialog({
 
   if (!date || !task) return null;
 
-  const laneStampIcon = getTaskStampIcon(task);
   const isGymSelected = Boolean(
     task &&
       (/\b(gym|workout|lift|fitness|iron|strength|exercise|weights)\b/i.test(
         task.name,
       ) ||
-        task.id === "task-gym" ||
-        task.icon === "🏋️"),
+        task.id === "task-gym"),
   );
 
   const handleStampToggle = () => {
@@ -199,436 +186,239 @@ export function DayActivityDialog({
     if (!mins || mins < 1) return;
     if (onAddDirectSession) {
       onAddDirectSession(task.id, date, mins, quickNote);
+      toast.success(`Added ${mins} min to ${task.name}`);
     }
     setQuickNote("");
     setIsQuickLogOpen(false);
   };
 
   return (
-    <div
-      className="activity-dialog-backdrop completion-dialog-backdrop"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) {
-          onClose();
-        }
-      }}
+    <Modal
+      open
+      onClose={onClose}
+      size="lg"
+      title={formatHeaderDate(date)}
+      description={date}
+      footer={<Button variant="secondary" onClick={onClose}>Close</Button>}
     >
-      <section
-        aria-labelledby="activity-dialog-title"
-        aria-modal="true"
-        className="activity-dialog"
-        onClick={(event) => event.stopPropagation()}
-        role="dialog"
-      >
-        {/* Header */}
-        <header className="activity-dialog-header">
-          <div className="activity-dialog-top">
-            <span className="eyebrow">[AUDIT.LANE] // DAILY ACTIVITY DOSSIER</span>
-            <button
-              aria-label="Close activity popup"
-              className="activity-dialog-close-btn"
-              onClick={onClose}
-              ref={closeBtnRef}
-              type="button"
-            >
-              ✕
-            </button>
-          </div>
-
-          <div className="activity-dialog-header-body">
-            <div className="activity-dialog-date-info">
-              <h2 id="activity-dialog-title" className="activity-dialog-date-title">
-                {formatHeaderDate(date)}
-              </h2>
-              <code className="activity-dialog-date-code">{date}</code>
-            </div>
-
-            {workouts && workouts.length > 0 ? (
-              <span className="other-lane-workout-badge">
-                🏋️ {workouts.length} workout{workouts.length > 1 ? "s" : ""} on this date
-              </span>
-            ) : null}
-          </div>
-
-          {/* Audit Lane Selector Buttons */}
-          <div className="activity-dialog-lane-buttons-section">
-            <span className="eyebrow">SELECT AUDIT LANE:</span>
-            <div
-              className="activity-lane-buttons"
-              role="tablist"
-              aria-label="Audit Lanes"
-            >
-              {tasks.map((t) => {
-                const isSelected = t.id === task.id;
-                const taskSecs = dateSessions
-                  .filter((s) => s.taskId === t.id)
-                  .reduce((sum, s) => sum + s.seconds, 0);
-
-                return (
-                  <button
-                    aria-selected={isSelected}
-                    className={`activity-lane-btn ${
-                      isSelected ? "is-selected" : ""
-                    }`}
-                    key={t.id}
-                    onClick={() => onSelectTask(t.id)}
-                    role="tab"
-                    style={{
-                      borderColor: isSelected ? t.color : undefined,
-                      boxShadow: isSelected
-                        ? `0 0 12px ${t.color}40, inset 0 0 4px ${t.color}20`
-                        : undefined,
-                    }}
-                    type="button"
-                  >
-                    <span className="activity-lane-btn-icon" style={{ fontSize: "1rem" }}>
-                      {getTaskStampIcon(t)}
-                    </span>
-                    <span
-                      className="activity-lane-btn-dot"
-                      style={{ background: t.color }}
-                    />
-                    <span className="activity-lane-btn-name">{t.name}</span>
-                    {taskSecs > 0 ? (
-                      <span
-                        className="activity-lane-btn-time"
-                        style={{
-                          color: isSelected ? t.color : "var(--volt-lime)",
-                        }}
-                      >
-                        {formatDuration(taskSecs)}
-                      </span>
-                    ) : null}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        </header>
-
-        {/* Lane Metrics Summary */}
-        <div className="activity-dialog-metrics">
-          <div className="activity-metric-card highlight">
-            <span className="metric-label">Focus Runtime</span>
-            <strong
-              className="metric-value"
-              style={{ color: task.color || "var(--volt-lime)" }}
-            >
-              {formatDuration(laneSeconds)}
-            </strong>
-          </div>
-          <div className="activity-metric-card">
-            <span className="metric-label">Sessions Logged</span>
-            <strong className="metric-value">{laneSessions.length}</strong>
-          </div>
-          <div className="activity-metric-card">
-            <span className="metric-label">Daily Standard</span>
-            <strong className="metric-value">
-              {task.targetMinutes ? `${task.targetMinutes}m` : "None"}
-            </strong>
-          </div>
+      <div className="cal-dialog">
+        <div className="cal-dialog__lanes" role="group" aria-label="Task">
+          {tasks.map((t) => {
+            const taskSecs = dateSessions
+              .filter((s) => s.taskId === t.id)
+              .reduce((sum, s) => sum + s.seconds, 0);
+            return (
+              <Chip
+                key={t.id}
+                selected={t.id === task.id}
+                onClick={() => onSelectTask(t.id)}
+                style={{ "--dot": t.color } as React.CSSProperties}
+              >
+                <span className="cal-dot" />
+                {t.name}
+                {taskSecs > 0 ? <span className="mono muted">{formatDuration(taskSecs)}</span> : null}
+              </Chip>
+            );
+          })}
         </div>
 
-        {/* Progress Toward Target */}
+        <div className="cal-dialog__stats">
+          <StatTile label="Focus time" value={formatDuration(laneSeconds)} pillar="focus" />
+          <StatTile label="Sessions" value={laneSessions.length} pillar="focus" />
+          <StatTile label="Daily target" value={task.targetMinutes ? `${task.targetMinutes}m` : "None"} pillar="focus" />
+        </div>
+
         {task.targetMinutes ? (
-          <div className="activity-target-bar-wrap">
-            <div className="activity-target-bar-labels">
-              <span>
-                Daily Target Progress ({progressPercent}%)
-              </span>
-              <span>
+          <div className="cal-dialog__target">
+            <div className="row row--between">
+              <span>Target progress ({progressPercent}%)</span>
+              <span className="mono">
                 {formatDuration(laneSeconds)} / {task.targetMinutes}m
-                {isTargetMet ? " · Target Met ✓" : ""}
+                {isTargetMet ? " - met" : ""}
               </span>
             </div>
-            <div className="activity-target-track">
-              <div
-                className="activity-target-fill"
-                style={{
-                  width: `${Math.min(progressPercent, 100)}%`,
-                  background: task.color || "var(--volt-lime)",
-                  boxShadow: isTargetMet
-                    ? `0 0 10px ${task.color || "var(--volt-lime)"}`
-                    : undefined,
-                }}
-              />
-            </div>
+            <ProgressBar value={Math.min(progressPercent, 100)} pillar="focus" label="Daily target progress" />
           </div>
         ) : null}
 
-        {/* Sessions Activity Stream */}
-        <div className="activity-sessions-section">
-          <div className="activity-section-heading">
-            <span className="eyebrow">
-              LANE LOGS // {task.name.toUpperCase()} ({laneSessions.length})
-            </span>
-          </div>
+        <section className="cal-dialog__section">
+          <h3 className="cal-dialog__h">Sessions for {task.name}</h3>
+          {laneSessions.length > 0 ? (
+            laneSessions.map((session) => (
+              <div key={session.id} className="cal-row">
+                <span className="cal-dot" style={{ "--dot": task.color } as React.CSSProperties} />
+                <span className="cal-row__name">
+                  <span className="truncate">{session.note || "Focus session"}</span>
+                  {session.endedAt ? (
+                    <span className="cal-row__note">Ended {formatSessionTime(session.endedAt)}</span>
+                  ) : null}
+                </span>
+                <strong className="mono">{formatDuration(session.seconds)}</strong>
+                {onDeleteSession ? (
+                  <IconButton
+                    size="sm"
+                    variant="danger"
+                    icon="trash"
+                    label="Remove this session"
+                    onClick={() => onDeleteSession(session.id)}
+                  />
+                ) : null}
+              </div>
+            ))
+          ) : (
+            <p className="muted">No focus time recorded for {task.name} on this day.</p>
+          )}
+        </section>
 
-          <div className="activity-sessions-list">
-            {laneSessions.length > 0 ? (
-              laneSessions.map((session) => (
-                <div key={session.id} className="activity-session-card">
-                  <div className="activity-session-main">
-                    <span
-                      className="activity-session-bar"
-                      style={{ background: task.color }}
+        {isGymSelected ? (
+          <section className="cal-dialog__section">
+            <div className="row row--between row--wrap">
+              <h3 className="cal-dialog__h">Workouts ({workouts?.length ?? 0})</h3>
+              {ironStats ? (
+                <div className="row row--wrap">
+                  {ironStats.totalSets > 0 ? <Badge tone="train">{ironStats.totalSets} sets</Badge> : null}
+                  {ironStats.totalVolume > 0 ? <Badge tone="train">{formatLoad(ironStats.totalVolume)}</Badge> : null}
+                  {ironStats.totalCardioMinutes > 0 ? <Badge tone="train">{ironStats.totalCardioMinutes} min cardio</Badge> : null}
+                </div>
+              ) : null}
+            </div>
+            {workouts && workouts.length > 0 ? (
+              workouts.map((workout) => (
+                <div key={workout.id} className="cal-row">
+                  <span className="cal-dot cal-dot--workout" />
+                  <span className="cal-row__name">
+                    <span className="truncate">{workout.exercise}</span>
+                    <span className="cal-row__note truncate">
+                      {workout.kind === "strength"
+                        ? [
+                            workout.sets != null && workout.reps != null ? `${workout.sets} x ${workout.reps}` : "",
+                            workout.weight != null ? `${workout.weight} kg` : "bodyweight",
+                          ]
+                            .filter(Boolean)
+                            .join(" / ")
+                        : [
+                            workout.durationMinutes != null ? `${workout.durationMinutes} min` : "",
+                            workout.distance != null ? `${workout.distance} km` : "",
+                          ]
+                            .filter(Boolean)
+                            .join(" / ")}
+                    </span>
+                  </span>
+                  {onDeleteWorkout ? (
+                    <IconButton
+                      size="sm"
+                      variant="danger"
+                      icon="trash"
+                      label={`Delete ${workout.exercise}`}
+                      onClick={() => onDeleteWorkout(workout.id)}
                     />
-                    <div className="activity-session-body">
-                      <div className="activity-session-meta">
-                        <strong className="activity-session-duration">
-                          {formatDuration(session.seconds)}
-                        </strong>
-                        {session.endedAt ? (
-                          <time className="activity-session-time">
-                            @ {formatSessionTime(session.endedAt)}
-                          </time>
-                        ) : null}
-                      </div>
-                      <p className="activity-session-note">
-                        {session.note || "Standard focus session logged"}
-                      </p>
-                    </div>
-                  </div>
-
-                  {onDeleteSession ? (
-                    <button
-                      className="activity-session-delete-btn"
-                      onClick={() => onDeleteSession(session.id)}
-                      title="Remove this session entry"
-                      type="button"
-                    >
-                      ✕
-                    </button>
                   ) : null}
                 </div>
               ))
             ) : (
-              <div className="activity-empty-state">
-                <span className="empty-icon">⏱️</span>
-                <strong>No Focus Activity Logged</strong>
-                <p>
-                  No focus timer blocks or manual sessions recorded for "
-                  {task.name}" on this date.
-                </p>
-              </div>
+              <p className="muted">No workouts recorded on this day.</p>
             )}
-          </div>
-        </div>
-
-        {/* If Gym lane is selected: Show Iron Entries */}
-        {isGymSelected ? (
-          <div className="activity-iron-section">
-            <div
-              className="activity-section-heading"
-              style={{
-                display: "flex",
-                justifyContent: "space-between",
-                alignItems: "center",
-                flexWrap: "wrap",
-                gap: "8px",
-              }}
-            >
-              <span className="eyebrow" style={{ marginBottom: 0 }}>
-                🏋️ IRON ENTRIES // WORKOUTS ON THIS DATE [{workouts?.length ?? 0}]
-              </span>
-              {ironStats ? (
-                <div className="activity-iron-summary-chips">
-                  {ironStats.totalSets > 0 ? (
-                    <span className="activity-iron-chip">
-                      Sets: <strong>{ironStats.totalSets}</strong>
-                    </span>
-                  ) : null}
-                  {ironStats.totalVolume > 0 ? (
-                    <span className="activity-iron-chip is-volume">
-                      Vol: <strong>{formatLoad(ironStats.totalVolume)}</strong>
-                    </span>
-                  ) : null}
-                  {ironStats.totalCardioMinutes > 0 ? (
-                    <span className="activity-iron-chip is-cardio">
-                      Cardio: <strong>{ironStats.totalCardioMinutes}m</strong>
-                    </span>
-                  ) : null}
-                </div>
-              ) : null}
-            </div>
-
-            <div className="activity-workouts-list">
-              {workouts && workouts.length > 0 ? (
-                workouts.map((workout, idx) => (
-                  <WorkoutRow
-                    key={workout.id}
-                    index={idx}
-                    onDelete={onDeleteWorkout || (() => {})}
-                    workout={workout}
-                  />
-                ))
-              ) : (
-                <div className="activity-empty-state">
-                  <span className="empty-icon">🏋️</span>
-                  <strong>No Iron Entries Logged</strong>
-                  <p>No workout sets or cardio entries recorded on {date}.</p>
-                </div>
-              )}
-            </div>
-          </div>
+          </section>
         ) : null}
 
-        {/* Habit Stamp Punch Card Section */}
-        <div className="activity-stamp-panel">
-          <div className="activity-stamp-header">
-            <span className="eyebrow">HABIT AUDIT STAMP STATUS</span>
-            <div className="activity-stamp-badges">
-              {hasAutoCompletion ? (
-                <span className="stamp-badge is-auto" title="Telemetry verified">
-                  ⚡ Auto Focus Stamp Active
-                </span>
-              ) : null}
-              {hasManualCompletion ? (
-                <span className="stamp-badge is-manual" title="Manual punch stamp">
-                  {laneStampIcon} Manual Stamp Recorded
-                </span>
-              ) : (
-                <span className="stamp-badge is-none">
-                  ○ No Manual Stamp
-                </span>
-              )}
+        <section className="cal-dialog__section">
+          <div className="row row--between row--wrap">
+            <h3 className="cal-dialog__h">Completion</h3>
+            <div className="row row--wrap">
+              {hasAutoCompletion ? <Badge tone="focus" dot>Auto from focus time</Badge> : null}
+              {hasManualCompletion ? <Badge tone="habit" dot>Checked manually</Badge> : <Badge>Not checked</Badge>}
             </div>
           </div>
-
-          <div className="activity-stamp-action-row">
-            <p className="activity-stamp-desc">
+          <div className="row row--between row--wrap">
+            <p className="muted cal-dialog__desc">
               {hasManualCompletion
-                ? `Manual ${laneStampIcon} stamp is recorded on this date card.`
+                ? `${task.name} is checked off for this day.`
                 : hasAutoCompletion
-                  ? "Focus telemetry automatically verified an active stamp on this card."
-                  : `No stamp on this card. Execute manual ${laneStampIcon} stamp if completed offline.`}
+                  ? "Your focus time already counts for this day."
+                  : `Mark ${task.name} as done if you completed it away from the timer.`}
             </p>
-            <button
-              className={`btn ${
-                hasManualCompletion ? "btn-danger" : "btn-primary"
-              }`}
+            <Button
+              variant={hasManualCompletion ? "danger" : "primary"}
+              icon={hasManualCompletion ? "x" : "check"}
               onClick={handleStampToggle}
-              type="button"
             >
-              {hasManualCompletion
-                ? `Revoke ${laneStampIcon} Stamp`
-                : `Execute ${laneStampIcon} Stamp`}
-            </button>
+              {hasManualCompletion ? "Remove check" : "Mark as done"}
+            </Button>
           </div>
-        </div>
+        </section>
 
-        {/* Quick Log Form for this Lane & Date */}
         {onAddDirectSession ? (
-          <div className="activity-quick-log-wrap">
+          <section className="cal-dialog__section">
             {!isQuickLogOpen ? (
-              <button
-                className="btn btn-secondary quick-log-toggle-btn"
-                onClick={() => setIsQuickLogOpen(true)}
-                type="button"
-              >
-                + Inject Offline / Manual Focus Time
-              </button>
+              <Button icon="plus" onClick={() => setIsQuickLogOpen(true)}>
+                Add focus time manually
+              </Button>
             ) : (
-              <form className="activity-quick-log-form" onSubmit={handleQuickLogSubmit}>
-                <div className="quick-log-header">
-                  <span className="eyebrow">INJECT TIME INTO {task.name.toUpperCase()}</span>
-                  <button
-                    className="quick-log-cancel"
-                    onClick={() => setIsQuickLogOpen(false)}
-                    type="button"
-                  >
-                    Cancel
-                  </button>
+              <form className="cal-dialog__quick" onSubmit={handleQuickLogSubmit}>
+                <h3 className="cal-dialog__h">Add time to {task.name}</h3>
+                <div className="cal-dialog__quick-row">
+                  <Field label="Minutes">
+                    <Input
+                      data-autofocus
+                      min="1"
+                      inputMode="numeric"
+                      enterKeyHint="next"
+                      onChange={(e) => setQuickMinutes(e.target.value)}
+                      step="5"
+                      type="number"
+                      value={quickMinutes}
+                    />
+                  </Field>
+                  <Field label="Note">
+                    <Input
+                      enterKeyHint="done"
+                      onChange={(e) => setQuickNote(e.target.value)}
+                      placeholder="What did you complete?"
+                      type="text"
+                      value={quickNote}
+                    />
+                  </Field>
                 </div>
-                <div className="quick-log-inputs-row">
-                  <input
-                    aria-label="Minutes to add"
-                    className="quick-log-minutes"
-                    min="1"
-                    onChange={(e) => setQuickMinutes(e.target.value)}
-                    placeholder="Min"
-                    step="5"
-                    type="number"
-                    value={quickMinutes}
-                  />
-                  <input
-                    aria-label="Session note"
-                    className="quick-log-note"
-                    onChange={(e) => setQuickNote(e.target.value)}
-                    placeholder="What was completed in this block..."
-                    type="text"
-                    value={quickNote}
-                  />
-                  <button className="btn btn-primary" type="submit">
-                    + Log Time
-                  </button>
+                <div className="row">
+                  <Button variant="primary" type="submit">Add time</Button>
+                  <Button variant="ghost" onClick={() => setIsQuickLogOpen(false)}>Cancel</Button>
                 </div>
               </form>
             )}
-          </div>
+          </section>
         ) : null}
 
-        {/* Other Activity Context (Other Lanes & Workouts) */}
         {otherLaneTotals.length > 0 || (workouts && workouts.length > 0) ? (
-          <div className="activity-other-context">
-            <span className="eyebrow">OTHER ACTIVITY ON THIS DATE:</span>
-            <div className="other-lanes-pills">
+          <section className="cal-dialog__section">
+            <h3 className="cal-dialog__h">Other activity this day</h3>
+            <div className="cal-dialog__lanes">
               {otherLaneTotals.map(({ task: otherTask, seconds }) => (
-                <button
-                  className="other-lane-pill"
+                <Chip
                   key={otherTask.id}
                   onClick={() => onSelectTask(otherTask.id)}
-                  title={`Switch view to ${otherTask.name}`}
-                  type="button"
+                  title={`Switch to ${otherTask.name}`}
+                  style={{ "--dot": otherTask.color } as React.CSSProperties}
                 >
-                  <span
-                    className="other-lane-pill-dot"
-                    style={{ background: otherTask.color }}
-                  />
-                  <span className="other-lane-pill-name">{otherTask.name}</span>
-                  <strong className="other-lane-pill-time">
-                    {formatDuration(seconds)}
-                  </strong>
-                </button>
+                  <span className="cal-dot" />
+                  {otherTask.name}
+                  <span className="mono muted">{formatDuration(seconds)}</span>
+                </Chip>
               ))}
               {workouts && workouts.length > 0 ? (
                 gymTask ? (
-                  <button
-                    type="button"
-                    className="other-lane-pill"
-                    onClick={() => onSelectTask(gymTask.id)}
-                    style={{
-                      borderColor: "rgba(255, 107, 0, 0.4)",
-                      color: "var(--hazard-orange)",
-                    }}
-                    title="Switch to Gym audit lane to inspect Iron Entries"
-                  >
-                    <span style={{ fontSize: "0.76rem" }}>🏋️</span>
-                    <span className="other-lane-pill-name">{gymTask.name}</span>
-                    <strong
-                      className="other-lane-pill-time"
-                      style={{ color: "var(--hazard-orange)" }}
-                    >
-                      {workouts.length} logs
-                    </strong>
-                  </button>
+                  <Chip tone="train" onClick={() => onSelectTask(gymTask.id)} title={`Switch to ${gymTask.name}`}>
+                    <Icon name="dumbbell" size={14} />
+                    {gymTask.name}
+                    <span className="mono">{workouts.length}</span>
+                  </Chip>
                 ) : (
-                  <span className="other-lane-workout-badge">
-                    🏋️ {workouts.length} workout{workouts.length > 1 ? "s" : ""}
-                  </span>
+                  <Badge tone="train">{workouts.length} workout{workouts.length > 1 ? "s" : ""}</Badge>
                 )
               ) : null}
             </div>
-          </div>
+          </section>
         ) : null}
-
-        {/* Modal Footer */}
-        <footer className="activity-dialog-footer">
-          <button className="btn btn-secondary" onClick={onClose} type="button">
-            Close
-          </button>
-        </footer>
-      </section>
-    </div>
+      </div>
+    </Modal>
   );
 }

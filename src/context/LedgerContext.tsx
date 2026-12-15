@@ -15,7 +15,6 @@ import { useTaskActions } from "../hooks/useTaskActions";
 import { useWorkoutForm } from "../hooks/useWorkoutForm";
 import { useCompletionActions } from "../hooks/useCompletionActions";
 import { useManualSession } from "../hooks/useManualSession";
-import { useNow } from "../hooks/useNow";
 import { buildMonthDays, monthKey, todayKey } from "../utils/date";
 import {
   CalendarMonthData,
@@ -37,7 +36,6 @@ interface LedgerContextValue {
   syncNow: () => Promise<void>;
   soundEnabled: boolean;
   setSoundEnabled: Dispatch<SetStateAction<boolean>>;
-  now: number;
   stats: FocusStats;
   workoutStats: WorkoutStats;
   taskActions: ReturnType<typeof useTaskActions>;
@@ -45,7 +43,6 @@ interface LedgerContextValue {
   completionActions: ReturnType<typeof useCompletionActions>;
   manualSession: ReturnType<typeof useManualSession>;
   activeTask?: FocusTask;
-  activeElapsed: number;
   activeIsPaused: boolean;
   monthDate: Date;
   setMonthDate: Dispatch<SetStateAction<Date>>;
@@ -90,7 +87,6 @@ export function LedgerProvider({ children }: { children: ReactNode }) {
   const [selectedDate, setSelectedDate] = useState<string>(todayKey());
   const [calendarTaskId, setCalendarTaskId] = useState<string>("");
   const [completionDialogDate, setCompletionDialogDate] = useState<string | null>(null);
-  const now = useNow();
 
   const { token } = useAuth();
   const stats = useFocusStats(data.tasks, data.sessions);
@@ -106,12 +102,6 @@ export function LedgerProvider({ children }: { children: ReactNode }) {
   });
 
   const activeTask = data.tasks.find((task) => task.id === data.active?.taskId);
-  const activeElapsed = data.active
-    ? data.active.elapsedSeconds +
-      (data.active.paused
-        ? 0
-        : Math.floor((now - data.active.startedAt) / 1000))
-    : 0;
   const activeIsPaused = Boolean(data.active?.paused);
 
   useEffect(() => {
@@ -213,7 +203,6 @@ export function LedgerProvider({ children }: { children: ReactNode }) {
     syncNow,
     soundEnabled,
     setSoundEnabled,
-    now,
     stats,
     workoutStats,
     taskActions,
@@ -221,7 +210,6 @@ export function LedgerProvider({ children }: { children: ReactNode }) {
     completionActions,
     manualSession,
     activeTask,
-    activeElapsed,
     activeIsPaused,
     monthDate,
     setMonthDate,

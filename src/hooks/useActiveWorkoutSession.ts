@@ -195,6 +195,8 @@ export function useActiveWorkoutSession({
             exercises: hydratedExercises,
           });
           setActiveSession(finalSession);
+          // Mirror locally so a Safari reload or flaky network never loses the session.
+          persistLocal(finalSession);
           setCelebrationPrs(null);
           return finalSession;
         } catch (err) {
@@ -278,10 +280,12 @@ export function useActiveWorkoutSession({
           }
           setActiveSession((prev) => {
             if (!prev) return null;
-            return recomputeSessionTotals({
+            const next = recomputeSessionTotals({
               ...prev,
               exercises: [...prev.exercises, { ...added, sets }],
             });
+            persistLocal(next);
+            return next;
           });
           return;
         } catch (err) {
@@ -335,7 +339,7 @@ export function useActiveWorkoutSession({
           ...prev,
           exercises: prev.exercises.filter((e) => e.id !== exerciseId),
         });
-        if (!isAuthenticated) persistLocal(next);
+        persistLocal(next);
         return next;
       });
     },
@@ -365,12 +369,14 @@ export function useActiveWorkoutSession({
           });
           setActiveSession((prev) => {
             if (!prev) return null;
-            return recomputeSessionTotals({
+            const next = recomputeSessionTotals({
               ...prev,
               exercises: prev.exercises.map((e) =>
                 e.id === exerciseId ? { ...e, sets: [...e.sets, created] } : e,
               ),
             });
+            persistLocal(next);
+            return next;
           });
           return;
         } catch {
@@ -428,7 +434,7 @@ export function useActiveWorkoutSession({
               : e,
           ),
         });
-        if (!isAuthenticated) persistLocal(next);
+        persistLocal(next);
         return next;
       });
 
@@ -476,7 +482,7 @@ export function useActiveWorkoutSession({
               : e,
           ),
         });
-        if (!isAuthenticated) persistLocal(next);
+        persistLocal(next);
         return next;
       });
     },

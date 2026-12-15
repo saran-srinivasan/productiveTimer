@@ -1,5 +1,5 @@
 import React from "react";
-import { formatClock } from "../../utils/format";
+import { Button, Icon } from "../ui";
 
 interface RestTimerProps {
   secondsLeft: number | null;
@@ -7,7 +7,16 @@ interface RestTimerProps {
   onStop: () => void;
   onAdjust?: (deltaSeconds: number) => void;
   onStartPreset?: (seconds: number) => void;
+  /** Rest just hit zero: show the "go" flash until dismissed. */
+  finished?: boolean;
 }
+
+const mmss = (seconds: number): string => {
+  const safe = Math.max(0, Math.floor(seconds));
+  const m = Math.floor(safe / 60);
+  const s = safe % 60;
+  return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+};
 
 export const RestTimer: React.FC<RestTimerProps> = ({
   secondsLeft,
@@ -15,101 +24,89 @@ export const RestTimer: React.FC<RestTimerProps> = ({
   onStop,
   onAdjust,
   onStartPreset,
+  finished = false,
 }) => {
   const isRunning = secondsLeft !== null && secondsLeft > 0;
 
-  if (!isRunning && !onStartPreset) {
+  if (!isRunning && !finished && !onStartPreset) {
     return null;
   }
 
   const progressPercent = isRunning
     ? Math.min(100, Math.max(0, ((totalSeconds - secondsLeft) / Math.max(1, totalSeconds)) * 100))
-    : 0;
+    : finished
+      ? 100
+      : 0;
+
+  if (!isRunning && finished) {
+    return (
+      <div role="status" aria-label="Rest timer" className="gym-rest is-finished">
+        <span className="gym-rest__over">
+          <Icon name="flame" size={20} /> Rest over. Next set.
+        </span>
+        <Button variant="secondary" onClick={onStop}>
+          Dismiss
+        </Button>
+      </div>
+    );
+  }
 
   return (
     <div
       role="region"
       aria-label="Rest timer"
-      className={`gym-rest-dock ${isRunning ? "is-running" : ""}`}
+      className={`gym-rest ${isRunning ? "is-running" : ""}`}
+      style={{ "--pct": `${progressPercent}%` } as React.CSSProperties}
     >
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px" }}>
-        <div>
-          <p className="eyebrow" style={{ color: isRunning ? "var(--phosphor-amber)" : undefined }}>
-            REST INTERVAL
-          </p>
-          {isRunning ? (
-            <div className="gym-rest-clock">
-              {formatClock(secondsLeft)}
-              <span
-                style={{
-                  fontSize: "0.75rem",
-                  fontWeight: 400,
-                  color: "var(--ink-secondary)",
-                  marginLeft: "8px",
-                }}
-              >
-                / {formatClock(totalSeconds)}
-              </span>
-            </div>
-          ) : (
-            <div style={{ fontFamily: "var(--font-mono)", fontSize: "0.82rem", color: "var(--ink-secondary)", marginTop: "4px" }}>
-              Auto-starts when you check off a set
-            </div>
-          )}
-        </div>
-
-        {isRunning && (
-          <button
-            type="button"
-            onClick={onStop}
-            className="gym-btn gym-btn-danger gym-btn-sm"
-          >
-            Skip Rest
-          </button>
-        )}
-      </div>
-
-      {isRunning && (
+      {isRunning ? (
         <>
-          <div className="gym-rest-progress-track">
-            <div className="gym-rest-progress-fill" style={{ width: `${progressPercent}%` }} />
+          <div className="gym-rest__track" aria-hidden="true">
+            <div className="gym-rest__fill" />
           </div>
-
-          {onAdjust && (
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "8px" }}>
-              <button
-                type="button"
-                onClick={() => onAdjust(-15)}
-                className="gym-btn gym-btn-sm"
-                title="Minus 15 seconds"
-              >
-                -15s
-              </button>
-              <button
-                type="button"
-                onClick={() => onAdjust(15)}
-                className="gym-btn gym-btn-sm"
-                title="Add 15 seconds"
-              >
-                +15s
-              </button>
+          <div className="gym-rest__row">
+            <div className="gym-rest__time">
+              <span className="gym-rest__label">
+                <Icon name="timer" size={14} /> Rest
+              </span>
+              <div className="gym-rest__clock num" aria-live="off">
+                {mmss(secondsLeft)}
+                <span className="gym-rest__total">/ {mmss(totalSeconds)}</span>
+              </div>
             </div>
-          )}
+            <div className="gym-rest__adjust">
+              {onAdjust && (
+                <>
+                  <Button onClick={() => onAdjust(-15)} title="Minus 15 seconds">
+                    -15s
+                  </Button>
+                  <Button onClick={() => onAdjust(15)} title="Add 15 seconds">
+                    +15s
+                  </Button>
+                </>
+              )}
+              <Button onClick={onStop}>
+                Skip Rest
+              </Button>
+            </div>
+          </div>
+        </>
+      ) : (
+        <>
+          <div className="gym-rest__head">
+            <span className="gym-rest__title">
+              <Icon name="timer" size={16} /> Rest
+            </span>
+          </div>
+          <p className="gym-rest__idle muted">Starts when you complete a set.</p>
         </>
       )}
 
-      {onStartPreset && (
-        <div className="gym-rest-presets">
+      {!isRunning && onStartPreset && (
+        <div className="gym-rest__presets" role="group" aria-label="Start a rest timer">
           {[60, 90, 120, 180].map((sec) => (
-            <button
-              key={sec}
-              type="button"
-              onClick={() => onStartPreset(sec)}
-              className="gym-btn gym-btn-sm"
-              style={{ padding: "0 6px" }}
-            >
-              {sec >= 60 ? `${sec / 60}m` : `${sec}s`}
-            </button>
+            <Button key={sec} size="sm" variant="ghost" onClick={() => onStartPreset(sec)}>
+              {sec / 60}m
+            </Button>
           ))}
         </div>
       )}

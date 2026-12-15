@@ -39,8 +39,8 @@ describe("<HabitRow />", () => {
     );
 
     expect(screen.getByText("Morning Cold Shower")).toBeInTheDocument();
-    expect(screen.getByText("daily")).toBeInTheDocument();
-    expect(screen.getByText(/5D STREAK/i)).toBeInTheDocument();
+    expect(screen.getByText("Daily")).toBeInTheDocument();
+    expect(screen.getByLabelText("5 day streak")).toBeInTheDocument();
     expect(screen.getByText("2/7")).toBeInTheDocument();
   });
 
@@ -74,7 +74,7 @@ describe("<HabitRow />", () => {
       />
     );
 
-    const editBtn = screen.getByText("EDIT");
+    const editBtn = screen.getByRole("button", { name: "Edit Morning Cold Shower" });
     fireEvent.click(editBtn);
     expect(handleEdit).toHaveBeenCalledWith(mockHabit);
   });

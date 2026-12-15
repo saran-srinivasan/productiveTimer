@@ -35,7 +35,7 @@ describe("<TimeBlockItem />", () => {
     expect(screen.getByText(/Core Engine/)).toBeInTheDocument();
     expect(screen.getByText(/high/)).toBeInTheDocument();
     expect(screen.getByText("Deep core focus session")).toBeInTheDocument();
-    expect(screen.queryByText(/CONFLICT/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Overlaps/i)).not.toBeInTheDocument();
   });
 
   it("shows conflict warning badge when hasConflict is true", () => {
@@ -49,7 +49,7 @@ describe("<TimeBlockItem />", () => {
       />
     );
 
-    expect(screen.getByText(/CONFLICT/i)).toBeInTheDocument();
+    expect(screen.getByText(/Overlaps/i)).toBeInTheDocument();
   });
 
   it("triggers onToggleStatus on complete button click", () => {
@@ -64,7 +64,7 @@ describe("<TimeBlockItem />", () => {
       />
     );
 
-    const completeBtn = screen.getByText("COMPLETE");
+    const completeBtn = screen.getByRole("button", { name: "Mark as done" });
     fireEvent.click(completeBtn);
     expect(handleToggle).toHaveBeenCalledWith(mockBlock);
   });

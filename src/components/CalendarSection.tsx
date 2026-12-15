@@ -1,11 +1,9 @@
 import React, { FormEvent } from "react";
 import { weekDays } from "../constants";
-import { formatDuration } from "../utils/format";
+import { formatDuration, formatLoad } from "../utils/format";
 import { monthTitle } from "../utils/date";
-import { LogRow } from "./LogRow";
-import { WorkoutRow } from "./WorkoutRow";
 import { DayActivityDialog } from "./DayActivityDialog";
-import { getTaskStampIcon } from "../utils/ledger";
+import { Button, Card, EmptyState, Field, Icon, IconButton, Input, Select, StatTile, cx } from "./ui";
 import {
   CalendarMonthData,
   FocusSession,
@@ -91,358 +89,241 @@ export function CalendarSection({
     ? calendar.autoCompletionDates.has(completionDialogDate)
     : false;
 
-  const laneStampIcon = getTaskStampIcon(calendarTask);
-
   const openCompletionDialog = (date: string) => {
     setSelectedDate(date);
     onOpenCompletionDialog(date);
   };
 
+  // Heat is relative to the busiest day of the visible month.
+  const maxDaySeconds = calendar.monthDays.reduce((max, day) => {
+    if (!day) return max;
+    return Math.max(max, stats.byDate.get(day.dateKey)?.seconds ?? 0);
+  }, 0);
+
   return (
-    <section className="calendar-section">
-      <div className="calendar-heading">
-        <div>
-          <p className="eyebrow">MTX.04 // HABIT & DISCIPLINE MATRIX</p>
-          <h2>{monthTitle(monthDate)}</h2>
+    <section className="cal" aria-label="Calendar">
+      <div className="cal-toolbar">
+        <div className="cal-toolbar__month">
+          <IconButton icon="chevron-left" label="Previous month" onClick={() => changeMonth(-1)} />
+          <h2 className="cal-toolbar__title display">{monthTitle(monthDate)}</h2>
+          <IconButton icon="chevron-right" label="Next month" onClick={() => changeMonth(1)} />
+          <Button size="sm" onClick={() => setMonthDate(new Date())}>Today</Button>
         </div>
-
-        <div className="calendar-actions">
-          <label className="calendar-goal-picker">
-            <span>Audit Lane:</span>
-            <select
-              aria-label="Task to track in calendar"
-              onChange={(event) => setCalendarTaskId(event.target.value)}
-              value={calendarTaskId}
-            >
-              {tasks.map((task) => (
-                <option key={task.id} value={task.id}>
-                  {task.name}
-                </option>
-              ))}
-            </select>
-          </label>
-
-          <div className="month-controls">
-            <button
-              className="btn btn-secondary"
-              onClick={() => changeMonth(-1)}
-              type="button"
-            >
-              ← Prev
-            </button>
-            <button
-              className="btn btn-secondary"
-              onClick={() => setMonthDate(new Date())}
-              type="button"
-            >
-              Today
-            </button>
-            <button
-              className="btn btn-secondary"
-              onClick={() => changeMonth(1)}
-              type="button"
-            >
-              Next →
-            </button>
-          </div>
-        </div>
-      </div>
-
-      <div className="month-summary">
-        <div className="summary-card highlight">
-          <span>{laneStampIcon} Total Stamps</span>
-          <strong>{calendar.completionDays}</strong>
-        </div>
-        <div className="summary-card">
-          <span>Manual Stamps</span>
-          <strong>{calendar.manualCompletionDays}</strong>
-        </div>
-        <div className="summary-card">
-          <span>Focus-Log Stamps</span>
-          <strong>{calendar.focusCompletionDays}</strong>
-        </div>
-        <div className="summary-card">
-          <span>Month Total Focus</span>
-          <strong>{formatDuration(calendar.monthSeconds)}</strong>
-        </div>
-      </div>
-
-      <div className="completion-legend">
-        <span className="legend-item">
-          <span className="legend-stamp">{laneStampIcon}</span> Manual stamp
-        </span>
-        <span className="legend-item">
-          <span className="legend-stamp is-auto">⚡</span> Auto focus stamp
-        </span>
-        <span className="legend-item">
-          <span className="legend-stamp is-both">{laneStampIcon}⚡</span> Verified both
-        </span>
-      </div>
-
-      <div className="calendar-layout">
-        <div className="glass-panel calendar-grid-card">
-          <div
-            className="calendar-grid"
-            aria-label="Monthly task completion calendar"
+        <label className="cal-toolbar__lane">
+          <span className="muted">Track task</span>
+          <Select
+            aria-label="Task to track in calendar"
+            onChange={(event) => setCalendarTaskId(event.target.value)}
+            value={calendarTaskId}
           >
+            {tasks.map((task) => (
+              <option key={task.id} value={task.id}>
+                {task.name}
+              </option>
+            ))}
+          </Select>
+        </label>
+      </div>
+
+      <div className="cal-summary">
+        <StatTile
+          label={calendarTask ? `${calendarTask.name} days` : "Completion days"}
+          value={calendar.completionDays}
+          pillar="habit"
+        />
+        <StatTile label="Checked manually" value={calendar.manualCompletionDays} pillar="habit" />
+        <StatTile label="From focus time" value={calendar.focusCompletionDays} pillar="focus" />
+        <StatTile label="Focus this month" value={formatDuration(calendar.monthSeconds)} pillar="focus" />
+      </div>
+
+      <div className="cal-layout">
+        <Card className="cal-card" flush>
+          <div className="cal-grid" role="group" aria-label="Monthly task completion calendar">
             {weekDays.map((day) => (
-              <span className="weekday" key={day}>
+              <span className="cal-weekday" key={day} aria-hidden="true">
                 {day}
               </span>
             ))}
 
             {calendar.monthDays.map((day, index) => {
               if (!day) {
-                return (
-                  <span className="calendar-empty" key={`empty-${index}`} />
-                );
+                return <span className="cal-empty" key={`empty-${index}`} aria-hidden="true" />;
               }
 
               const dayStats = stats.byDate.get(day.dateKey);
               const workoutDayStats = workoutStats.byDate.get(day.dateKey);
-              const strongestTask = tasks
-                .map((task) => ({
-                  ...task,
-                  seconds: dayStats?.byTask.get(task.id) ?? 0,
-                }))
-                .sort((a, b) => b.seconds - a.seconds)[0];
+              const hasWorkout = Boolean(workoutDayStats && workoutDayStats.entries.length > 0);
+              const seconds = dayStats?.seconds ?? 0;
+              const heat = maxDaySeconds > 0 ? seconds / maxDaySeconds : 0;
 
-              const taskSegments = tasks
-                .map((task) => ({
-                  id: task.id,
-                  color: task.color,
-                  seconds: dayStats?.byTask.get(task.id) ?? 0,
-                }))
+              const taskDots = tasks
+                .map((task) => ({ id: task.id, name: task.name, color: task.color, seconds: dayStats?.byTask.get(task.id) ?? 0 }))
                 .filter((task) => task.seconds > 0)
-                .sort((a, b) => b.seconds - a.seconds);
+                .sort((a, b) => b.seconds - a.seconds)
+                .slice(0, 3);
 
-              const hasManualCompletion =
-                calendar.manualCompletionDates.has(day.dateKey);
-              const hasAutoCompletion =
-                calendar.autoCompletionDates.has(day.dateKey);
-              const completionState =
-                hasManualCompletion && hasAutoCompletion
-                  ? "both"
-                  : hasManualCompletion
-                    ? "manual"
-                    : hasAutoCompletion
-                      ? "auto"
-                      : "";
+              const manual = calendar.manualCompletionDates.has(day.dateKey);
+              const auto = calendar.autoCompletionDates.has(day.dateKey);
+              const completionState = manual && auto ? "both" : manual ? "manual" : auto ? "auto" : "";
 
-              // Find other lanes completed / active on this same day
-              const otherCompletedLanes = tasks.filter((taskItem) => {
-                if (taskItem.id === calendarTaskId) return false;
-                const secs = dayStats?.byTask.get(taskItem.id) ?? 0;
-                if (secs > 0) return true;
-                const isGym =
-                  /\b(gym|workout|lift|fitness|iron|strength)\b/i.test(taskItem.name) ||
-                  taskItem.id === "task-gym";
-                if (isGym && workoutDayStats && workoutDayStats.entries.length > 0)
-                  return true;
-                return false;
-              });
-
-              const hasWorkout = Boolean(
-                workoutDayStats && workoutDayStats.entries.length > 0,
-              );
-              const isCurrentGym = calendarTask
-                ? /\b(gym|workout|lift|fitness|iron|strength)\b/i.test(
-                    calendarTask.name,
-                  ) || calendarTask.id === "task-gym"
-                : false;
-              const anyOtherIsGym = otherCompletedLanes.some(
-                (t) =>
-                  /\b(gym|workout|lift|fitness|iron|strength)\b/i.test(t.name) ||
-                  t.id === "task-gym",
-              );
-              const showStandaloneWorkout =
-                hasWorkout && !isCurrentGym && !anyOtherIsGym;
+              const label = [
+                day.dateKey,
+                completionState ? `${completionState} completion` : "no completion",
+                seconds > 0 ? `${formatDuration(seconds)} focus` : "",
+                hasWorkout ? "workout logged" : "",
+              ]
+                .filter(Boolean)
+                .join(", ");
 
               return (
                 <button
-                  aria-label={`${day.dateKey}${
-                    completionState
-                      ? `, ${completionState} completion X`
-                      : ", no completion X"
-                  }`}
-                  className={`calendar-day ${
-                    day.isToday ? "is-today" : ""
-                  } ${selectedDate === day.dateKey ? "is-selected" : ""} ${
-                    completionState
-                      ? `has-completion completion-${completionState}`
-                      : ""
-                  }`}
+                  aria-label={label}
+                  aria-pressed={selectedDate === day.dateKey}
+                  className={cx(
+                    "cal-day",
+                    day.isToday && "is-today",
+                    selectedDate === day.dateKey && "is-selected",
+                    heat > 0 && "has-heat",
+                    completionState && `is-done is-done--${completionState}`,
+                  )}
+                  style={{ "--heat": heat.toFixed(2) } as React.CSSProperties}
                   key={day.dateKey}
                   onClick={() => openCompletionDialog(day.dateKey)}
                   type="button"
                 >
-                  <div className="calendar-day-header">
-                    <span>{day.day}</span>
-                    <div className="day-corner-marks">
-                      {otherCompletedLanes.map((otherTask) => (
-                        <span
-                          className="day-other-lane-mark"
-                          key={otherTask.id}
-                          title={`${otherTask.name} done on this date`}
-                        >
-                          {getTaskStampIcon(otherTask)}
-                        </span>
-                      ))}
-                      {showStandaloneWorkout ? (
-                        <span
-                          className="day-other-lane-mark"
-                          title="Workout logged on this date"
-                        >
-                          🏋️
-                        </span>
-                      ) : null}
-                    </div>
-                  </div>
-
-                  {completionState ? (
-                    <span
-                      aria-hidden="true"
-                      className={`completion-stamp-icon completion-x completion-state-${completionState}`}
-                    >
-                      {laneStampIcon}
-                    </span>
-                  ) : null}
-
-                  <strong className="day-time-format">
-                    {dayStats ? formatDuration(dayStats.seconds) : ""}
-                  </strong>
-
-                  {dayStats ? (
-                    <div
-                      className="day-task-marks"
-                      title={
-                        strongestTask
-                          ? `${strongestTask.name} led this day`
-                          : undefined
-                      }
-                    >
-                      {taskSegments.slice(0, 4).map((task) => (
-                        <span
-                          key={task.id}
-                          style={{
-                            background: task.color,
-                            flexGrow: task.seconds,
-                          }}
-                        />
-                      ))}
-                    </div>
-                  ) : null}
+                  <span className="cal-day__num mono">{day.day}</span>
+                  {completionState ? <Icon name="check" size={14} className="cal-day__check" /> : null}
+                  <span className="cal-day__time mono">{seconds > 0 ? formatDuration(seconds) : ""}</span>
+                  <span className="cal-day__dots" aria-hidden="true">
+                    {taskDots.map((task) => (
+                      <span
+                        key={task.id}
+                        className="cal-dot"
+                        title={task.name}
+                        style={{ "--dot": task.color } as React.CSSProperties}
+                      />
+                    ))}
+                    {hasWorkout ? <span className="cal-dot cal-dot--workout" title="Workout logged" /> : null}
+                  </span>
                 </button>
               );
             })}
           </div>
-        </div>
-
-        <aside className="day-detail glass-panel">
-          <div className="panel-heading compact">
-            <div>
-              <p className="eyebrow">DATE DOSSIER</p>
-              <h2>{selectedDate}</h2>
-            </div>
+          <div className="cal-legend">
+            <span className="cal-legend__item"><Icon name="check" size={14} /> Completed</span>
+            <span className="cal-legend__item"><span className="cal-dot cal-dot--workout" /> Workout</span>
+            <span className="cal-legend__item"><span className="cal-legend__heat" /> More focus time</span>
           </div>
+        </Card>
 
-          <form className="manual-form" onSubmit={addManualSession}>
-            <select
-              value={manualSession.manualTaskId}
-              onChange={(event) =>
-                manualSession.setManualTaskId(event.target.value)
-              }
-            >
-              {tasks.map((task) => (
-                <option key={task.id} value={task.id}>
-                  {task.name}
-                </option>
-              ))}
-            </select>
-            <input
-              type="number"
-              min="1"
-              step="5"
-              value={manualSession.manualMinutes}
-              onChange={(event) =>
-                manualSession.setManualMinutes(event.target.value)
-              }
-              aria-label="Minutes to add"
-            />
-            <input
-              value={manualSession.manualNote}
-              onChange={(event) =>
-                manualSession.setManualNote(event.target.value)
-              }
-              placeholder="Record task output..."
-            />
-            <button className="btn btn-primary" type="submit">
-              + Inject Manual Log
-            </button>
+        <Card
+          className="cal-detail"
+          as="aside"
+          title={formatSelected(selectedDate)}
+          actions={
+            <Button size="sm" variant="ghost" onClick={() => openCompletionDialog(selectedDate)}>
+              Open day
+            </Button>
+          }
+        >
+          <form className="cal-detail__form" onSubmit={addManualSession}>
+            <h3 className="cal-detail__sub">Add a session</h3>
+            <Field label="Task">
+              <Select
+                value={manualSession.manualTaskId}
+                onChange={(event) => manualSession.setManualTaskId(event.target.value)}
+              >
+                {tasks.map((task) => (
+                  <option key={task.id} value={task.id}>
+                    {task.name}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+            <div className="cal-detail__pair">
+              <Field label="Minutes">
+                <Input
+                  type="number"
+                  min="1"
+                  step="5"
+                  inputMode="numeric"
+                  enterKeyHint="next"
+                  value={manualSession.manualMinutes}
+                  onChange={(event) => manualSession.setManualMinutes(event.target.value)}
+                />
+              </Field>
+              <Field label="Note">
+                <Input
+                  value={manualSession.manualNote}
+                  enterKeyHint="done"
+                  onChange={(event) => manualSession.setManualNote(event.target.value)}
+                  placeholder="What did you work on?"
+                />
+              </Field>
+            </div>
+            <Button type="submit" variant="primary" icon="plus" block>Add session</Button>
           </form>
 
-          <div className="selected-task-totals">
-            <span className="eyebrow">LANE TOTALS FOR DATE</span>
+          <div className="cal-detail__block">
+            <h3 className="cal-detail__sub">Time by task</h3>
             {selectedTaskTotals.length ? (
               selectedTaskTotals.map(({ task, seconds }) => (
-                <div className="task-total-row" key={task.id}>
-                  <div className="task-total-label">
-                    <span
-                      className="task-total-dot"
-                      style={{ background: task.color }}
-                    />
-                    <strong>{task.name}</strong>
-                  </div>
-                  <time>{formatDuration(seconds)}</time>
+                <div className="cal-row" key={task.id}>
+                  <span className="cal-dot" style={{ "--dot": task.color } as React.CSSProperties} />
+                  <span className="cal-row__name truncate">{task.name}</span>
+                  <time className="mono">{formatDuration(seconds)}</time>
                 </div>
               ))
             ) : (
-              <p className="empty-state">[NO FOCUS LOGGED ON THIS DATE]</p>
+              <EmptyState compact title="No focus logged" body="Nothing recorded for this day." />
             )}
           </div>
 
-          <div className="selected-list">
-            <span
-              className="eyebrow"
-              style={{ display: "block", marginBottom: 6 }}
-            >
-              ACTIVITY LOG
-            </span>
-            <div className="recent-log-list">
-              {selectedSessions.length ? (
-                selectedSessions.map((session) => (
-                  <LogRow
-                    key={session.id}
-                    session={session}
-                    task={tasks.find((item) => item.id === session.taskId)}
-                  />
-                ))
-              ) : (
-                <p className="empty-state">[NO SESSIONS RECORDED]</p>
-              )}
-            </div>
+          <div className="cal-detail__block">
+            <h3 className="cal-detail__sub">Sessions</h3>
+            {selectedSessions.length ? (
+              selectedSessions.map((session) => {
+                const task = tasks.find((item) => item.id === session.taskId);
+                return (
+                  <div className="cal-row" key={session.id}>
+                    <span className="cal-dot" style={{ "--dot": task?.color } as React.CSSProperties} />
+                    <span className="cal-row__name">
+                      <span className="truncate">{task?.name ?? "Archived task"}</span>
+                      {session.note ? <span className="cal-row__note truncate">{session.note}</span> : null}
+                    </span>
+                    <time className="mono">{formatDuration(session.seconds)}</time>
+                  </div>
+                );
+              })
+            ) : (
+              <p className="muted">No sessions recorded.</p>
+            )}
           </div>
 
-          <div className="day-workouts">
-            <div className="panel-heading compact">
-              <h2>Iron Entries</h2>
-            </div>
-            <div className="recent-log-list">
-              {selectedWorkouts.length ? (
-                selectedWorkouts.map((workout, idx) => (
-                  <WorkoutRow
-                    key={workout.id}
-                    index={idx}
-                    onDelete={deleteWorkout}
-                    workout={workout}
+          <div className="cal-detail__block">
+            <h3 className="cal-detail__sub">Workouts</h3>
+            {selectedWorkouts.length ? (
+              selectedWorkouts.map((workout) => (
+                <div className="cal-row" key={workout.id}>
+                  <span className="cal-dot cal-dot--workout" />
+                  <span className="cal-row__name">
+                    <span className="truncate">{workout.exercise}</span>
+                    <span className="cal-row__note truncate">{workoutSummary(workout)}</span>
+                  </span>
+                  <IconButton
+                    size="sm"
+                    variant="danger"
+                    icon="trash"
+                    label={`Delete ${workout.exercise}`}
+                    onClick={() => deleteWorkout(workout.id)}
                   />
-                ))
-              ) : (
-                <p className="empty-state">[NO WORKOUTS ON THIS DATE]</p>
-              )}
-            </div>
+                </div>
+              ))
+            ) : (
+              <p className="muted">No workouts on this day.</p>
+            )}
           </div>
-        </aside>
+        </Card>
       </div>
 
       <DayActivityDialog
@@ -467,4 +348,19 @@ export function CalendarSection({
       />
     </section>
   );
+}
+
+function formatSelected(dateKey: string): string {
+  const [y, m, d] = dateKey.split("-").map(Number);
+  if (!y || !m || !d) return dateKey;
+  return new Date(y, m - 1, d).toLocaleDateString("en-US", { weekday: "long", month: "short", day: "numeric" });
+}
+
+function workoutSummary(w: WorkoutEntry): string {
+  if (w.kind === "strength") {
+    const vol = (w.sets || 0) * (w.reps || 0) * (w.weight || 0);
+    const parts = [w.sets != null && w.reps != null ? `${w.sets} x ${w.reps}` : "", w.weight != null ? `${w.weight} kg` : "", vol > 0 ? formatLoad(vol) : ""];
+    return parts.filter(Boolean).join(" / ");
+  }
+  return [w.durationMinutes != null ? `${w.durationMinutes} min` : ""].filter(Boolean).join(" / ");
 }

@@ -19,6 +19,8 @@ import { RestTimer } from "./RestTimer";
 import { useWorkoutRoutine, getAllAvailableExercises } from "../../hooks/useWorkoutRoutine";
 import { useLedgerContext } from "../../context/LedgerContext";
 import { playTacticalSound } from "../../utils/sound";
+import { todayKey } from "../../utils/date";
+import { Badge, Button, Card, EmptyState, Field, Icon, IconButton, Input, Modal, Skeleton, Textarea, useConfirm, useToast } from "../ui";
 
 interface LiveWorkoutStageProps {
   onWorkoutCompleted?: (res: CompleteWorkoutResponseDto) => void;
@@ -31,6 +33,8 @@ export const LiveWorkoutStage: React.FC<LiveWorkoutStageProps> = ({
 }) => {
   const { soundEnabled } = useLedgerContext();
   const routine = useWorkoutRoutine(soundEnabled);
+  const toast = useToast();
+  const confirm = useConfirm();
 
   const [activeSession, setActiveSession] = useState<WorkoutSessionDetailDto | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
@@ -75,12 +79,12 @@ export const LiveWorkoutStage: React.FC<LiveWorkoutStageProps> = ({
     try {
       const res = await startWorkoutSessionApi({
         routine_id: routineId || undefined,
-        work_date: new Date().toISOString().slice(0, 10),
+        work_date: todayKey(),
       });
       setActiveSession(res);
       setInterruptedFound(null);
     } catch (err) {
-      console.error("Failed to start session:", err);
+      toast.error("Could not start session.");
     }
   };
 
@@ -134,7 +138,7 @@ export const LiveWorkoutStage: React.FC<LiveWorkoutStageProps> = ({
         routine.startRestTimer(90);
       }
     } catch (err) {
-      console.error("Failed to update set:", err);
+      toast.error("Could not update set.");
     }
   };
 
@@ -173,7 +177,7 @@ export const LiveWorkoutStage: React.FC<LiveWorkoutStageProps> = ({
         };
       });
     } catch (err) {
-      console.error("Failed to add set:", err);
+      toast.error("Could not add set.");
     }
   };
 
@@ -197,7 +201,7 @@ export const LiveWorkoutStage: React.FC<LiveWorkoutStageProps> = ({
         };
       });
     } catch (err) {
-      console.error("Failed to delete set:", err);
+      toast.error("Could not delete set.");
     }
   };
 
@@ -238,7 +242,7 @@ export const LiveWorkoutStage: React.FC<LiveWorkoutStageProps> = ({
       setNewExerciseName("");
       setShowAddExercise(false);
     } catch (err) {
-      console.error("Failed to add exercise:", err);
+      toast.error("Could not add exercise.");
     }
   };
 
@@ -264,105 +268,103 @@ export const LiveWorkoutStage: React.FC<LiveWorkoutStageProps> = ({
         onWorkoutCompleted(res);
       }
     } catch (err) {
-      console.error("Failed to complete workout:", err);
+      toast.error("Could not complete workout.");
     }
   };
 
   if (loading) {
     return (
-      <div className="p-8 text-center text-slate-400">
-        <div className="animate-spin inline-block w-8 h-8 border-4 border-current border-t-transparent text-emerald-500 rounded-full" />
-        <p className="mt-2 text-sm">Synchronizing fitness telemetry...</p>
+      <div className="stack" aria-busy="true" aria-label="Loading workout">
+        <Skeleton height={120} />
+        <Skeleton height={200} />
       </div>
     );
   }
 
-  // Not in a workout yet: Display Start Launcher
+  // Not in a workout yet: show start launcher
   if (!activeSession) {
     return (
-      <div className="space-y-6">
+      <div className="stack">
         {celebrationPrs && (
-          <div className="p-5 rounded-2xl bg-gradient-to-r from-amber-500/20 via-emerald-500/20 to-indigo-500/20 border border-amber-500/40 shadow-xl backdrop-blur-md">
-            <div className="flex items-center justify-between mb-3">
-              <div className="flex items-center gap-3">
-                <span className="text-3xl">🏆</span>
-                <div>
-                  <h3 className="text-lg font-bold text-amber-200">
-                    New Personal Records Achieved!
-                  </h3>
-                  <p className="text-xs text-amber-300/80">
-                    Progressive overload registered in database
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setCelebrationPrs(null)}
-                className="text-xs px-3 py-1 rounded bg-amber-500/20 hover:bg-amber-500/30 text-amber-200"
-              >
+          <Card
+            pillar="train"
+            title="New personal records"
+            actions={
+              <Button size="sm" variant="ghost" onClick={() => setCelebrationPrs(null)}>
                 Dismiss
-              </button>
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
+              </Button>
+            }
+          >
+            <ul className="gym-pr-list">
               {celebrationPrs.map((pr) => (
-                <div
-                  key={pr.exercise_name}
-                  className="p-3 rounded-xl bg-slate-900/80 border border-amber-500/30 text-xs"
-                >
-                  <div className="font-semibold text-slate-100 text-sm mb-1">
-                    {pr.exercise_name}
-                  </div>
-                  <div className="text-emerald-400 font-mono font-bold">
-                    Peak Load: {pr.heaviest_weight} kg
-                  </div>
-                  {pr.estimated_1rm && (
-                    <div className="text-amber-300 font-mono">
-                      Estimated 1RM: {pr.estimated_1rm.toFixed(1)} kg
-                    </div>
-                  )}
-                </div>
+                <li key={pr.exercise_name} className="gym-pr-list__item">
+                  <span>
+                    <Badge tone="train">PR</Badge> {pr.exercise_name}
+                  </span>
+                  <strong className="mono">
+                    {pr.heaviest_weight} kg
+                    {pr.estimated_1rm ? ` · 1RM ${pr.estimated_1rm.toFixed(1)} kg` : ""}
+                  </strong>
+                </li>
               ))}
-            </div>
-          </div>
+            </ul>
+          </Card>
         )}
 
-        <div className="p-6 rounded-2xl bg-slate-900/60 border border-slate-800 backdrop-blur-md shadow-xl text-center">
-          <div className="w-16 h-16 mx-auto mb-4 rounded-2xl bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-center text-3xl">
-            🏋️‍♂️
-          </div>
-          <h2 className="text-2xl font-black text-slate-100 mb-2">
-            Structured Real-Time Workout Logger
-          </h2>
-          <p className="text-sm text-slate-400 max-w-lg mx-auto mb-6">
-            Track per-set loads, auto-compute 1RM progression, check off sets in real time, and
-            power rest timers that survive tab switches and reloads.
-          </p>
-
-          <div className="flex flex-wrap items-center justify-center gap-3">
-            <button
-              type="button"
-              onClick={() => handleStartWorkout()}
-              className="px-6 py-3 rounded-xl font-bold text-sm bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white shadow-lg shadow-emerald-950 transition-all transform hover:-translate-y-0.5"
-            >
-              🚀 Start Ad-Hoc Session
-            </button>
-            <button
-              type="button"
-              onClick={() => routine.engageRoutine()}
-              className="px-6 py-3 rounded-xl font-bold text-sm bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition-all"
-            >
-              📋 Load Program Day ({routine.currentProgram.name})
-            </button>
-          </div>
-        </div>
+        <Card pillar="train">
+          <EmptyState
+            icon="dumbbell"
+            title="Structured Real-Time Workout Logger"
+            body="Track loads per set, see estimated 1RM progress and keep a rest timer running between sets."
+            action={
+              <div className="gym-launcher__actions">
+                <Button size="lg" variant="primary" icon="play" onClick={() => handleStartWorkout()}>
+                  Start Ad-Hoc Session
+                </Button>
+                <Button size="lg" icon="list" onClick={() => routine.engageRoutine()}>
+                  Load program day ({routine.currentProgram.name})
+                </Button>
+              </div>
+            }
+          />
+        </Card>
       </div>
     );
   }
 
-  // Active Workout View
+  const updateLocalSet = (exerciseId: string, setId: string, patch: Partial<WorkoutSetDto>) => {
+    setActiveSession((prev) => {
+      if (!prev) return null;
+      return {
+        ...prev,
+        exercises: prev.exercises.map((ex) =>
+          ex.id === exerciseId
+            ? { ...ex, sets: ex.sets.map((s) => (s.id === setId ? { ...s, ...patch } : s)) }
+            : ex,
+        ),
+      };
+    });
+  };
+
+  const handleRemoveExercise = async (exercise: WorkoutExerciseWithSetsDto) => {
+    const ok = await confirm({
+      title: `Remove ${exercise.exercise_name}?`,
+      body: "Its sets will be deleted from this session.",
+      confirmLabel: "Remove",
+      tone: "danger",
+    });
+    if (!ok) return;
+    try {
+      await deleteWorkoutExerciseApi(exercise.id);
+      await refreshActiveSession();
+    } catch {
+      toast.error("Could not remove exercise.");
+    }
+  };
+
+  // Active workout view
   return (
-    <div className="space-y-6">
-      {/* Resilient Rest Timer banner (TASK-4.2.2) */}
+    <div className="stack">
       <RestTimer
         secondsLeft={routine.restSecondsLeft}
         totalSeconds={routine.restDurationTotal}
@@ -370,374 +372,249 @@ export const LiveWorkoutStage: React.FC<LiveWorkoutStageProps> = ({
         onAdjust={routine.adjustRestTimer}
       />
 
-      {/* Header Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-4 p-5 rounded-2xl bg-slate-900/80 border border-slate-800 backdrop-blur-md shadow-xl">
-        <div className="flex items-center gap-3">
-          <div className="w-3 h-3 rounded-full bg-emerald-500 animate-ping" />
+      <section className="gym-live-head" aria-label="Current workout">
+        <div className="gym-live-head__title">
+          <Badge tone="train" dot>
+            Live
+          </Badge>
+          <h2>{activeSession.routine_name || "Ad-hoc session"}</h2>
+        </div>
+        <dl className="gym-live-head__stats">
           <div>
-            <div className="text-xs font-semibold tracking-wider uppercase text-emerald-400">
-              Live Workout Session
-            </div>
-            <h2 className="text-xl font-bold text-slate-100">
-              {activeSession.routine_name || "Ad-Hoc Training Session"}
-            </h2>
-            <div className="text-xs text-slate-400">
-              Date: {activeSession.work_date} • Completed sets:{" "}
-              <span className="text-emerald-400 font-mono font-bold">
-                {activeSession.total_completed_sets}
-              </span>{" "}
-              • Total Volume:{" "}
-              <span className="text-amber-400 font-mono font-bold">
-                {activeSession.total_volume.toLocaleString()} kg
-              </span>
-            </div>
+            <dt>Date</dt>
+            <dd className="mono">{activeSession.work_date}</dd>
           </div>
+          <div>
+            <dt>Sets</dt>
+            <dd className="mono">{activeSession.total_completed_sets}</dd>
+          </div>
+          <div>
+            <dt>Volume</dt>
+            <dd className="mono">{activeSession.total_volume.toLocaleString()} kg</dd>
+          </div>
+        </dl>
+        <div className="gym-launcher__actions">
+          <Button icon="plus" onClick={() => setShowAddExercise(true)}>
+            Add exercise
+          </Button>
+          <Button variant="primary" icon="check" onClick={() => setShowFinishModal(true)}>
+            Finish workout
+          </Button>
         </div>
+      </section>
 
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => setShowAddExercise(true)}
-            className="px-3 py-2 text-xs font-semibold rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition-colors"
-          >
-            + Add Exercise
-          </button>
-          <button
-            type="button"
-            onClick={() => setShowFinishModal(true)}
-            className="px-4 py-2 text-xs font-bold rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white shadow-md transition-colors"
-          >
-            ✓ Complete Workout
-          </button>
-        </div>
-      </div>
-
-      {/* Exercises List */}
-      <div className="space-y-5">
+      <div className="stack">
         {activeSession.exercises.map((exercise) => (
-          <div
-            key={exercise.id}
-            className="p-5 rounded-2xl bg-slate-900/60 border border-slate-800 backdrop-blur-md shadow-lg"
-          >
-            {/* Exercise Header */}
-            <div className="flex items-center justify-between mb-4 pb-3 border-b border-slate-800/80">
-              <div className="flex items-center gap-2">
-                <span className="text-lg">🏋️</span>
-                <h3 className="text-base font-bold text-slate-100">
-                  {exercise.exercise_name}
-                </h3>
+          <article key={exercise.id} className="gym-exercise">
+            <header className="gym-exercise__head">
+              <div className="gym-exercise__title">
+                <h3 className="gym-exercise__name">{exercise.exercise_name}</h3>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="gym-exercise__actions">
                 {onOpenHistory && (
+                  <IconButton
+                    label={`History for ${exercise.exercise_name}`}
+                    icon="chart"
+                    onClick={() => onOpenHistory(exercise.exercise_name)}
+                  />
+                )}
+                <IconButton
+                  label={`Remove ${exercise.exercise_name}`}
+                  icon="trash"
+                  onClick={() => handleRemoveExercise(exercise)}
+                />
+              </div>
+            </header>
+
+            <div className="gym-exercise__sets">
+              {exercise.sets.map((set) => (
+                <div key={set.id} className={`gym-set ${set.completed ? "is-completed" : ""} ${set.is_warmup ? "is-warmup" : ""}`}>
+                  <div className="gym-set__num mono">#{set.set_number}</div>
+
+                  <label className="gym-set__field gym-set__field--weight">
+                    <span className="gym-set__label">kg</span>
+                    <input
+                      type="number"
+                      inputMode="decimal"
+                      step="0.5"
+                      aria-label={`Set ${set.set_number} weight in kg`}
+                      className="gym-set__input mono"
+                      value={set.weight ?? 0}
+                      onChange={(e) => updateLocalSet(exercise.id, set.id, { weight: parseFloat(e.target.value) || 0 })}
+                    />
+                  </label>
+
+                  <label className="gym-set__field gym-set__field--reps">
+                    <span className="gym-set__label">Reps</span>
+                    <input
+                      type="number"
+                      inputMode="numeric"
+                      aria-label={`Set ${set.set_number} reps`}
+                      className="gym-set__input mono"
+                      value={set.reps ?? 10}
+                      onChange={(e) => updateLocalSet(exercise.id, set.id, { reps: parseInt(e.target.value, 10) || 0 })}
+                    />
+                  </label>
+
                   <button
                     type="button"
-                    onClick={() => onOpenHistory(exercise.exercise_name)}
-                    className="text-xs px-2.5 py-1 rounded bg-indigo-500/10 hover:bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 transition-colors"
-                    title="View exercise progression charts"
+                    className={`gym-set__done ${set.completed ? "is-checked" : ""}`}
+                    aria-pressed={set.completed}
+                    onClick={() =>
+                      handleToggleSetComplete(
+                        exercise,
+                        set,
+                        set.weight ?? undefined,
+                        set.reps ?? undefined,
+                        set.rpe ?? undefined,
+                      )
+                    }
                   >
-                    📈 History & 1RM
+                    <Icon name="check" size={24} />
+                    <span className="gym-set__done-text">{set.completed ? "Done" : "Mark Set"}</span>
                   </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() =>
-                    deleteWorkoutExerciseApi(exercise.id).then(() =>
-                      refreshActiveSession(),
-                    )
-                  }
-                  className="text-xs px-2 py-1 rounded bg-slate-800 hover:bg-red-950 text-slate-400 hover:text-red-300 transition-colors"
-                  title="Remove exercise"
-                >
-                  ✕
-                </button>
-              </div>
+
+                  <div className="gym-set__meta">
+                    <label className="gym-set__rpe gym-set__rpe--select">
+                      <span>RPE</span>
+                      <select
+                        aria-label={`Set ${set.set_number} RPE`}
+                        value={set.rpe ?? 8.0}
+                        onChange={(e) =>
+                          handleToggleSetComplete(
+                            exercise,
+                            set,
+                            set.weight ?? undefined,
+                            set.reps ?? undefined,
+                            parseFloat(e.target.value),
+                          )
+                        }
+                      >
+                        <option value="6.0">6 Light</option>
+                        <option value="7.0">7 Three reps left</option>
+                        <option value="7.5">7.5</option>
+                        <option value="8.0">8 Two reps left</option>
+                        <option value="8.5">8.5</option>
+                        <option value="9.0">9 One rep left</option>
+                        <option value="9.5">9.5</option>
+                        <option value="10.0">10 Failure</option>
+                      </select>
+                    </label>
+                    <label className="gym-set__warmup-check">
+                      <input
+                        type="checkbox"
+                        checked={set.is_warmup}
+                        onChange={(e) =>
+                          handleToggleSetComplete(
+                            exercise,
+                            set,
+                            set.weight ?? undefined,
+                            set.reps ?? undefined,
+                            set.rpe ?? undefined,
+                            e.target.checked,
+                          )
+                        }
+                      />
+                      Warm-up
+                    </label>
+                    <IconButton
+                      label={`Delete set ${set.set_number}`}
+                      icon="trash"
+                      size="sm"
+                      onClick={() => handleDeleteSet(exercise.id, set.id)}
+                    />
+                  </div>
+                </div>
+              ))}
             </div>
 
-            {/* Sets Table */}
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <thead>
-                  <tr className="text-slate-400 border-b border-slate-800/60 font-semibold">
-                    <th className="pb-2 w-16">SET</th>
-                    <th className="pb-2 w-24">WARMUP</th>
-                    <th className="pb-2 w-32">WEIGHT (KG)</th>
-                    <th className="pb-2 w-28">REPS</th>
-                    <th className="pb-2 w-28">RPE</th>
-                    <th className="pb-2 text-right">ACTION</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-800/40">
-                  {exercise.sets.map((set) => (
-                    <tr
-                      key={set.id}
-                      className={`transition-colors ${
-                        set.completed ? "bg-emerald-950/20 text-slate-200" : "text-slate-300"
-                      }`}
-                    >
-                      <td className="py-2.5 font-bold font-mono">#{set.set_number}</td>
-                      <td className="py-2.5">
-                        <label className="inline-flex items-center gap-1 cursor-pointer">
-                          <input
-                            type="checkbox"
-                            checked={set.is_warmup}
-                            onChange={(e) =>
-                              handleToggleSetComplete(
-                                exercise,
-                                set,
-                                set.weight ?? undefined,
-                                set.reps ?? undefined,
-                                set.rpe ?? undefined,
-                                e.target.checked,
-                              )
-                            }
-                            className="rounded border-slate-700 text-amber-500 focus:ring-0"
-                          />
-                          <span className="text-[10px] text-slate-400">Warm</span>
-                        </label>
-                      </td>
-                      <td className="py-2.5">
-                        <div className="flex items-center gap-1">
-                          <input
-                            type="number"
-                            step="0.5"
-                            value={set.weight ?? 0}
-                            onChange={(e) => {
-                              const val = parseFloat(e.target.value) || 0;
-                              setActiveSession((prev) => {
-                                if (!prev) return null;
-                                return {
-                                  ...prev,
-                                  exercises: prev.exercises.map((ex) =>
-                                    ex.id === exercise.id
-                                      ? {
-                                          ...ex,
-                                          sets: ex.sets.map((s) =>
-                                            s.id === set.id ? { ...s, weight: val } : s,
-                                          ),
-                                        }
-                                      : ex,
-                                  ),
-                                };
-                              });
-                            }}
-                            className="w-20 px-2 py-1 rounded bg-slate-800 border border-slate-700 text-slate-100 font-mono text-xs focus:border-emerald-500 focus:outline-none"
-                          />
-                        </div>
-                      </td>
-                      <td className="py-2.5">
-                        <input
-                          type="number"
-                          value={set.reps ?? 10}
-                          onChange={(e) => {
-                            const val = parseInt(e.target.value, 10) || 0;
-                            setActiveSession((prev) => {
-                              if (!prev) return null;
-                              return {
-                                ...prev,
-                                exercises: prev.exercises.map((ex) =>
-                                  ex.id === exercise.id
-                                    ? {
-                                        ...ex,
-                                        sets: ex.sets.map((s) =>
-                                          s.id === set.id ? { ...s, reps: val } : s,
-                                        ),
-                                      }
-                                    : ex,
-                                ),
-                              };
-                            });
-                          }}
-                          className="w-16 px-2 py-1 rounded bg-slate-800 border border-slate-700 text-slate-100 font-mono text-xs focus:border-emerald-500 focus:outline-none"
-                        />
-                      </td>
-                      <td className="py-2.5">
-                        <select
-                          value={set.rpe ?? 8.0}
-                          onChange={(e) => {
-                            const val = parseFloat(e.target.value);
-                            handleToggleSetComplete(
-                              exercise,
-                              set,
-                              set.weight ?? undefined,
-                              set.reps ?? undefined,
-                              val,
-                            );
-                          }}
-                          className="px-2 py-1 rounded bg-slate-800 border border-slate-700 text-slate-200 text-xs focus:outline-none"
-                        >
-                          <option value="6.0">6 (Light)</option>
-                          <option value="7.0">7 (3 reps left)</option>
-                          <option value="7.5">7.5</option>
-                          <option value="8.0">8 (2 reps left)</option>
-                          <option value="8.5">8.5</option>
-                          <option value="9.0">9 (1 rep left)</option>
-                          <option value="9.5">9.5</option>
-                          <option value="10.0">10 (Failure / PR)</option>
-                        </select>
-                      </td>
-                      <td className="py-2.5 text-right">
-                        <div className="flex items-center justify-end gap-2">
-                          <button
-                            type="button"
-                            onClick={() =>
-                              handleToggleSetComplete(
-                                exercise,
-                                set,
-                                set.weight ?? undefined,
-                                set.reps ?? undefined,
-                                set.rpe ?? undefined,
-                              )
-                            }
-                            className={`px-3 py-1 rounded font-bold transition-all text-xs flex items-center gap-1 ${
-                              set.completed
-                                ? "bg-emerald-600 text-white hover:bg-emerald-500"
-                                : "bg-slate-800 text-slate-300 hover:bg-slate-700 border border-slate-700"
-                            }`}
-                          >
-                            {set.completed ? "✓ Done" : "Mark Set"}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteSet(exercise.id, set.id)}
-                            className="text-slate-500 hover:text-red-400 p-1"
-                            title="Delete set"
-                          >
-                            ✕
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-
-            {/* Add Set Button */}
-            <div className="mt-3 pt-3 border-t border-slate-800/60 flex items-center justify-between">
-              <button
-                type="button"
-                onClick={() => handleAddSet(exercise)}
-                className="text-xs px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-emerald-400 font-semibold border border-slate-700 transition-colors"
-              >
-                + Add Set
-              </button>
-            </div>
-          </div>
+            <Button block variant="secondary" icon="plus" onClick={() => handleAddSet(exercise)}>
+              Add set
+            </Button>
+          </article>
         ))}
       </div>
 
-      {/* Add Exercise Modal */}
-      {showAddExercise && (
-        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="w-full max-w-md bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-2xl">
-            <h3 className="text-lg font-bold text-slate-100 mb-4">Add Exercise to Workout</h3>
-            <div className="space-y-4">
-              <div>
-                <label className="block text-xs font-semibold text-slate-400 mb-1">
-                  Choose from presets or enter custom name
-                </label>
-                <input
-                  type="text"
-                  list="exercises-list"
-                  value={newExerciseName}
-                  onChange={(e) => setNewExerciseName(e.target.value)}
-                  placeholder="e.g. Barbell Squat, Romanian Deadlift"
-                  className="w-full px-3 py-2 rounded-xl bg-slate-800 border border-slate-700 text-slate-100 text-sm focus:border-emerald-500 focus:outline-none"
-                  autoFocus
-                />
-                <datalist id="exercises-list">
-                  {allExercises.map((e) => (
-                    <option key={e} value={e} />
-                  ))}
-                </datalist>
-              </div>
-              <div className="flex items-center justify-end gap-3 pt-2">
+      <Modal
+        open={showAddExercise}
+        onClose={() => setShowAddExercise(false)}
+        title="Add exercise"
+        footer={
+          <>
+            <Button variant="ghost" onClick={() => setShowAddExercise(false)}>
+              Cancel
+            </Button>
+            <Button variant="primary" onClick={handleAddExerciseToSession} disabled={!newExerciseName.trim()}>
+              Add exercise
+            </Button>
+          </>
+        }
+      >
+        <Field label="Choose a preset or enter a name">
+          <Input
+            list="exercises-list"
+            data-autofocus
+            value={newExerciseName}
+            onChange={(e) => setNewExerciseName(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                handleAddExerciseToSession();
+              }
+            }}
+            placeholder="Barbell squat, Romanian deadlift"
+          />
+        </Field>
+        <datalist id="exercises-list">
+          {allExercises.map((e) => (
+            <option key={e} value={e} />
+          ))}
+        </datalist>
+      </Modal>
+
+      <Modal
+        open={showFinishModal}
+        onClose={() => setShowFinishModal(false)}
+        title="Finish workout"
+        description="Save this session and check for new personal records."
+        footer={
+          <>
+            <Button variant="ghost" onClick={() => setShowFinishModal(false)}>
+              Keep lifting
+            </Button>
+            <Button variant="primary" icon="check" onClick={handleFinishWorkout}>
+              Save workout
+            </Button>
+          </>
+        }
+      >
+        <div className="stack">
+          <fieldset className="gym-rating">
+            <legend>How did you feel?</legend>
+            <div className="gym-rating__options">
+              {[1, 2, 3, 4, 5].map((lvl) => (
                 <button
+                  key={lvl}
                   type="button"
-                  onClick={() => setShowAddExercise(false)}
-                  className="px-4 py-2 text-xs font-semibold rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300"
+                  aria-pressed={energyRating === lvl}
+                  className={`gym-rating__btn ${energyRating === lvl ? "is-selected" : ""}`}
+                  onClick={() => setEnergyRating(lvl)}
                 >
-                  Cancel
+                  <strong className="mono">{lvl}</strong>
                 </button>
-                <button
-                  type="button"
-                  onClick={handleAddExerciseToSession}
-                  disabled={!newExerciseName.trim()}
-                  className="px-5 py-2 text-xs font-bold rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white disabled:opacity-50"
-                >
-                  Add Exercise
-                </button>
-              </div>
+              ))}
             </div>
-          </div>
+          </fieldset>
+          <Field label="Session notes (optional)">
+            <Textarea
+              rows={3}
+              value={sessionNotes}
+              onChange={(e) => setSessionNotes(e.target.value)}
+              placeholder="Fatigue, load progression, next targets"
+            />
+          </Field>
         </div>
-      )}
-
-      {/* Complete Workout Modal */}
-      {showFinishModal && (
-        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="w-full max-w-md bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-2xl">
-            <h3 className="text-lg font-bold text-slate-100 mb-1">Complete Workout Session</h3>
-            <p className="text-xs text-slate-400 mb-4">
-              Finish session and evaluate personal records across completed sets.
-            </p>
-
-            <div className="space-y-4">
-              <div>
-                <label className="block text-xs font-semibold text-slate-400 mb-1">
-                  Energy & Execution Rating (1-5)
-                </label>
-                <div className="flex items-center gap-2">
-                  {[1, 2, 3, 4, 5].map((lvl) => (
-                    <button
-                      key={lvl}
-                      type="button"
-                      onClick={() => setEnergyRating(lvl)}
-                      className={`flex-1 py-2 text-sm font-bold rounded-lg border transition-all ${
-                        energyRating === lvl
-                          ? "bg-amber-500/20 border-amber-500 text-amber-300"
-                          : "bg-slate-800 border-slate-700 text-slate-400 hover:text-slate-200"
-                      }`}
-                    >
-                      {lvl} ⭐
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-slate-400 mb-1">
-                  Workout Reflection / Notes
-                </label>
-                <textarea
-                  rows={3}
-                  value={sessionNotes}
-                  onChange={(e) => setSessionNotes(e.target.value)}
-                  placeholder="Notes on fatigue, pump, load progression..."
-                  className="w-full px-3 py-2 rounded-xl bg-slate-800 border border-slate-700 text-slate-100 text-sm focus:border-emerald-500 focus:outline-none"
-                />
-              </div>
-
-              <div className="flex items-center justify-end gap-3 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setShowFinishModal(false)}
-                  className="px-4 py-2 text-xs font-semibold rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300"
-                >
-                  Back to Training
-                </button>
-                <button
-                  type="button"
-                  onClick={handleFinishWorkout}
-                  className="px-5 py-2 text-xs font-bold rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white shadow-lg"
-                >
-                  ✓ Finish & Save
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
+      </Modal>
     </div>
   );
 };

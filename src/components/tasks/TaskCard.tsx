@@ -1,6 +1,8 @@
 import React from "react";
 import { ActionTaskDto, ProjectDto } from "../../types/api";
 import { FocusTask } from "../../types/ledger";
+import { Badge, Button, IconButton, Icon, cx } from "../ui";
+import { parseTimestamp } from "../../utils/date";
 
 interface TaskCardProps {
   task: ActionTaskDto;
@@ -12,6 +14,23 @@ interface TaskCardProps {
   onSelectForTimer?: (task: ActionTaskDto) => void;
 }
 
+const priorityTone = (p: ActionTaskDto["priority"]) =>
+  p === "urgent" ? "danger" : p === "high" ? "train" : "neutral";
+
+const startOfToday = () => new Date().setHours(0, 0, 0, 0);
+
+/** Due chip text + tone: overdue = danger, today = plan, tomorrow = focus. */
+const dueInfo = (iso: string, overdue: boolean): { label: string; tone: "danger" | "plan" | "focus" | "neutral" } => {
+  const due = parseTimestamp(iso);
+  const dayDiff = Math.round((new Date(due).setHours(0, 0, 0, 0) - startOfToday()) / 86400000);
+  const date = due.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  if (overdue) return { label: `${date} overdue`, tone: "danger" };
+  if (dayDiff === 0) return { label: "Today", tone: "plan" };
+  if (dayDiff === 1) return { label: "Tomorrow", tone: "focus" };
+  return { label: date, tone: "neutral" };
+};
+
+/** One task row: priority edge, check, title, colored meta chips, always-visible actions. */
 export const TaskCard: React.FC<TaskCardProps> = ({
   task,
   projects = [],
@@ -24,232 +43,52 @@ export const TaskCard: React.FC<TaskCardProps> = ({
   const isCompleted = task.status === "completed";
   const project = projects.find((p) => p.id === task.project_id);
   const lane = focusLanes.find((l) => l.id === task.focus_task_id);
-
-  const getPriorityColor = (priority: string) => {
-    switch (priority) {
-      case "urgent":
-        return "var(--stamp-crimson)";
-      case "high":
-        return "var(--hazard-orange)";
-      case "medium":
-        return "var(--phosphor-amber)";
-      case "low":
-      default:
-        return "var(--ink-muted)";
-    }
-  };
-
-  const isOverdue =
-    task.due_at &&
-    !isCompleted &&
-    new Date(task.due_at).getTime() < new Date().setHours(0, 0, 0, 0);
+  const isOverdue = Boolean(task.due_at && !isCompleted && parseTimestamp(task.due_at).getTime() < startOfToday());
+  const due = task.due_at ? dueInfo(task.due_at, isOverdue) : null;
 
   return (
-    <article
-      className="panel-module"
-      style={{
-        padding: "1rem",
-        display: "flex",
-        flexDirection: "column",
-        gap: "0.6rem",
-        borderRadius: "var(--radius-sm)",
-        background: isCompleted ? "rgba(21, 26, 34, 0.6)" : "var(--panel-module)",
-        border: `1px solid ${isCompleted ? "var(--milled-border)" : isOverdue ? "var(--stamp-crimson)" : "var(--milled-border)"}`,
-        opacity: isCompleted ? 0.75 : 1,
-        transition: "all 0.15s ease",
-      }}
-    >
-      <div style={{ display: "flex", alignItems: "flex-start", gap: "0.75rem" }}>
-        {/* Completion Checkbox */}
-        <button
-          type="button"
-          onClick={() => onToggleComplete(task)}
-          title={isCompleted ? "Mark incomplete" : "Mark completed"}
-          style={{
-            background: isCompleted ? "var(--signal-green)" : "var(--panel-recessed)",
-            border: `2px solid ${isCompleted ? "var(--signal-green)" : "var(--ink-secondary)"}`,
-            width: "22px",
-            height: "22px",
-            borderRadius: "5px",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            cursor: "pointer",
-            flexShrink: 0,
-            marginTop: "2px",
-          }}
-        >
-          {isCompleted && (
-            <span style={{ color: "#000", fontWeight: 900, fontSize: "12px" }}>✓</span>
-          )}
+    <article className={cx("task-row", `task-row--${task.priority}`, isCompleted && "is-done", isOverdue && "is-overdue")}>
+      <button
+        type="button"
+        className={cx("check-btn", "task-row__check", isCompleted && "is-checked")}
+        onClick={() => onToggleComplete(task)}
+        title={isCompleted ? "Mark incomplete" : "Mark completed"}
+        aria-label={isCompleted ? "Mark incomplete" : "Mark completed"}
+        aria-pressed={isCompleted}
+      >
+        {isCompleted && <Icon name="check" size={16} />}
+      </button>
+
+      <div className="task-row__main">
+        <button type="button" className="task-row__title" onClick={() => onEdit(task)} title="Edit task">
+          {task.title}
         </button>
-
-        {/* Title and notes */}
-        <div style={{ flex: 1, minWidth: 0 }}>
-          <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", flexWrap: "wrap" }}>
-            <span
-              style={{
-                fontFamily: "var(--font-mono)",
-                fontSize: "0.65rem",
-                textTransform: "uppercase",
-                fontWeight: 800,
-                color: getPriorityColor(task.priority),
-                background: "rgba(0,0,0,0.4)",
-                padding: "0.15rem 0.4rem",
-                borderRadius: "var(--radius-xs)",
-                border: `1px solid ${getPriorityColor(task.priority)}`,
-              }}
-            >
-              {task.priority}
-            </span>
-
-            <h4
-              style={{
-                margin: 0,
-                fontSize: "0.95rem",
-                fontWeight: 700,
-                color: isCompleted ? "var(--ink-secondary)" : "var(--ink-pure)",
-                textDecoration: isCompleted ? "line-through" : "none",
-                wordBreak: "break-word",
-              }}
-            >
-              {task.title}
-            </h4>
-          </div>
-
-          {task.description ? (
-            <p
-              style={{
-                margin: "0.3rem 0 0",
-                fontSize: "0.8rem",
-                color: "var(--ink-secondary)",
-                lineHeight: 1.35,
-              }}
-            >
-              {task.description}
-            </p>
-          ) : null}
-        </div>
-      </div>
-
-      {/* Meta Pills (Project, Lane, Due date, Estimate) */}
-      <div
-        style={{
-          display: "flex",
-          flexWrap: "wrap",
-          gap: "0.4rem",
-          alignItems: "center",
-          fontSize: "0.7rem",
-          fontFamily: "var(--font-mono)",
-        }}
-      >
-        {project && (
-          <span
-            style={{
-              background: "var(--panel-recessed)",
-              border: `1px solid ${project.color || "var(--milled-border)"}`,
-              padding: "0.15rem 0.45rem",
-              borderRadius: "var(--radius-xs)",
-              color: project.color || "var(--ink-primary)",
-            }}
-          >
-            📁 {project.name}
-          </span>
-        )}
-
-        {lane && (
-          <span
-            style={{
-              background: "var(--panel-recessed)",
-              border: `1px solid ${lane.color || "var(--milled-border)"}`,
-              padding: "0.15rem 0.45rem",
-              borderRadius: "var(--radius-xs)",
-              color: lane.color || "var(--ink-primary)",
-            }}
-          >
-            ⚡ {lane.name}
-          </span>
-        )}
-
-        {task.estimate_minutes ? (
-          <span
-            style={{
-              background: "var(--panel-recessed)",
-              border: "1px solid var(--milled-border)",
-              padding: "0.15rem 0.45rem",
-              borderRadius: "var(--radius-xs)",
-              color: "var(--volt-lime)",
-            }}
-          >
-            ⏱ {task.estimate_minutes}m
-          </span>
-        ) : null}
-
-        {task.due_at && (
-          <span
-            style={{
-              background: isOverdue ? "rgba(255, 23, 68, 0.2)" : "var(--panel-recessed)",
-              border: `1px solid ${isOverdue ? "var(--stamp-crimson)" : "var(--milled-border)"}`,
-              padding: "0.15rem 0.45rem",
-              borderRadius: "var(--radius-xs)",
-              color: isOverdue ? "var(--stamp-crimson)" : "var(--ink-secondary)",
-              fontWeight: isOverdue ? 700 : 400,
-            }}
-          >
-            📅 {task.due_at.split("T")[0]} {isOverdue ? "(OVERDUE)" : ""}
-          </span>
-        )}
-      </div>
-
-      {/* Card Actions */}
-      <div
-        style={{
-          display: "flex",
-          justifyContent: "space-between",
-          alignItems: "center",
-          borderTop: "1px solid var(--milled-border)",
-          paddingTop: "0.4rem",
-          marginTop: "0.2rem",
-        }}
-      >
-        <div>
-          {!isCompleted && onSelectForTimer && (
-            <button
-              type="button"
-              className="btn btn-primary"
-              style={{
-                fontSize: "0.7rem",
-                padding: "0.2rem 0.55rem",
-                background: "var(--volt-lime)",
-                color: "var(--chassis-base)",
-                fontWeight: 700,
-                fontFamily: "var(--font-mono)",
-              }}
-              onClick={() => onSelectForTimer(task)}
-            >
-              ▶ Focus
-            </button>
+        {task.description ? <p className="task-row__desc truncate">{task.description}</p> : null}
+        <div className="task-row__meta">
+          {task.priority !== "medium" && <Badge tone={priorityTone(task.priority)}>{task.priority}</Badge>}
+          {due && <Badge tone={due.tone}>{due.label}</Badge>}
+          {task.estimate_minutes ? <Badge>{task.estimate_minutes}m</Badge> : null}
+          {project && (
+            <Badge dot className="task-badge--project" style={{ "--task-color": project.color || "var(--ink-3)" } as React.CSSProperties}>
+              {project.name}
+            </Badge>
+          )}
+          {lane && (
+            <Badge tone="focus" dot>
+              {lane.name}
+            </Badge>
           )}
         </div>
+      </div>
 
-        <div style={{ display: "flex", gap: "0.35rem" }}>
-          <button
-            type="button"
-            className="btn btn-secondary"
-            style={{ fontSize: "0.7rem", padding: "0.2rem 0.45rem" }}
-            onClick={() => onEdit(task)}
-          >
-            Edit
-          </button>
-          <button
-            type="button"
-            className="btn btn-danger"
-            style={{ fontSize: "0.7rem", padding: "0.2rem 0.45rem" }}
-            onClick={() => onDelete(task.id)}
-          >
-            Del
-          </button>
-        </div>
+      <div className="task-row__actions">
+        {!isCompleted && onSelectForTimer && (
+          <Button size="sm" variant="primary" pillar="focus" icon="play" onClick={() => onSelectForTimer(task)}>
+            Focus
+          </Button>
+        )}
+        <IconButton label="Edit task" icon="edit" variant="secondary" onClick={() => onEdit(task)} />
+        <IconButton label="Delete task" icon="trash" variant="danger" onClick={() => onDelete(task.id)} />
       </div>
     </article>
   );

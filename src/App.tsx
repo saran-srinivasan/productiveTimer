@@ -4,7 +4,9 @@ import { RouterProvider } from "@tanstack/react-router";
 import { router } from "./router";
 import { AuthProvider } from "./context/AuthContext";
 import { LedgerProvider } from "./context/LedgerContext";
+import { ActiveTimerProvider } from "./context/ActiveTimerContext";
 import { AuthModal } from "./components/AuthModal";
+import { ConfirmProvider, ToastProvider } from "./components/ui";
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -20,8 +22,14 @@ export default function App() {
     <QueryClientProvider client={queryClient}>
       <AuthProvider>
         <LedgerProvider>
-          <RouterProvider router={router} />
-          <AuthModal />
+          <ActiveTimerProvider>
+            <ToastProvider>
+              <ConfirmProvider>
+                <RouterProvider router={router} />
+                <AuthModal />
+              </ConfirmProvider>
+            </ToastProvider>
+          </ActiveTimerProvider>
         </LedgerProvider>
       </AuthProvider>
     </QueryClientProvider>

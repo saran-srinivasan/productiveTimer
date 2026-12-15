@@ -1,12 +1,17 @@
-import React from "react";
+import React, { useState } from "react";
 import { WorkoutExerciseWithSetsDto, WorkoutSetDto } from "../../types/api";
 import { SetRow } from "./SetRow";
 import { formatLoad } from "../../utils/format";
+import { Button, Icon, IconButton, useConfirm } from "../ui";
 
 interface ExerciseCardProps {
   exercise: WorkoutExerciseWithSetsDto;
   index: number;
   prevBenchmark?: string;
+  /** Heaviest stored weight for this exercise; completed sets above it are flagged as PRs. */
+  prWeight?: number;
+  /** The exercise the lifter is working on right now. */
+  isCurrent?: boolean;
   onAddSet: () => void;
   onUpdateSet: (
     set: WorkoutSetDto,
@@ -21,82 +26,102 @@ export const ExerciseCard: React.FC<ExerciseCardProps> = ({
   exercise,
   index,
   prevBenchmark,
+  prWeight,
+  isCurrent,
   onAddSet,
   onUpdateSet,
   onDeleteSet,
   onRemoveExercise,
   onOpenHistory,
 }) => {
+  const confirm = useConfirm();
   const completedSets = exercise.sets.filter((s) => s.completed).length;
+  const allDone = exercise.sets.length > 0 && completedSets === exercise.sets.length;
+  // Finished exercises start collapsed so the next lift sits at the top of the screen.
+  const [expanded, setExpanded] = useState(!allDone);
   const workingVolume = exercise.sets.reduce((acc, s) => {
     if (!s.completed || s.is_warmup) return acc;
     return acc + (s.weight ?? 0) * (s.reps ?? 0);
   }, 0);
+  const showSets = expanded || !allDone;
+
+  const handleRemove = async () => {
+    if (completedSets > 0) {
+      const ok = await confirm({
+        title: `Remove ${exercise.exercise_name}?`,
+        body: "Its logged sets will be lost.",
+        confirmLabel: "Remove",
+        tone: "danger",
+      });
+      if (!ok) return;
+    }
+    onRemoveExercise();
+  };
 
   return (
-    <article className="gym-exercise-card">
-      <div className="gym-exercise-header">
-        <div className="gym-exercise-title-group">
-          <span className="gym-exercise-idx">{String(index + 1).padStart(2, "0")}</span>
-          <div>
-            <h3 className="gym-exercise-name">{exercise.exercise_name}</h3>
-            <div style={{ fontFamily: "var(--font-mono)", fontSize: "0.72rem", color: "var(--ink-secondary)" }}>
-              {completedSets}/{exercise.sets.length} sets done
-              {workingVolume > 0 ? ` · ${formatLoad(workingVolume)} vol` : ""}
-            </div>
-          </div>
-        </div>
-
-        <div className="gym-exercise-actions">
-          {onOpenHistory && (
-            <button
-              type="button"
-              className="gym-btn gym-btn-sm"
-              onClick={() => onOpenHistory(exercise.exercise_name)}
-              title="View progression & 1RM trend"
-            >
-              📈 Trend
-            </button>
-          )}
-          <button
-            type="button"
-            className="gym-btn gym-btn-danger gym-btn-sm"
-            onClick={onRemoveExercise}
-            title="Remove exercise from session"
-          >
-            Remove
-          </button>
-        </div>
-      </div>
-
-      <div className="gym-set-table-head">
-        <span style={{ textAlign: "center" }}>Set</span>
-        <span>Prev</span>
-        <span style={{ textAlign: "center" }}>kg</span>
-        <span style={{ textAlign: "center" }}>Reps</span>
-        <span style={{ textAlign: "center" }}>RPE</span>
-        <span style={{ textAlign: "center" }}>Type</span>
-        <span style={{ textAlign: "center" }}>Done</span>
-        <span />
-      </div>
-
-      <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
-        {exercise.sets.map((s) => (
-          <SetRow
-            key={s.id}
-            set={s}
-            prevBenchmark={prevBenchmark}
-            onUpdate={(patch) => onUpdateSet(s, patch)}
-            onDelete={() => onDeleteSet(s.id)}
-          />
-        ))}
-      </div>
-
-      <div className="gym-exercise-footer">
-        <button type="button" className="gym-btn gym-btn-sm" onClick={onAddSet}>
-          + Add Set
+    <article className={`gym-exercise ${allDone ? "is-done" : ""} ${isCurrent ? "is-current" : ""}`}>
+      <header className="gym-exercise__head">
+        <h3 className="gym-exercise__h">
+        <button
+          type="button"
+          className="gym-exercise__toggle"
+          aria-expanded={showSets}
+          disabled={!allDone}
+          onClick={() => setExpanded((v) => !v)}
+        >
+          <span className="gym-exercise__idx num">{allDone ? <Icon name="check" size={16} /> : index + 1}</span>
+          <span className="gym-exercise__title">
+            <span className="gym-exercise__name">{exercise.exercise_name}</span>
+            <span className="gym-exercise__sub">
+              <span className="num">
+                {completedSets}/{exercise.sets.length}
+              </span>{" "}
+              sets
+              {workingVolume > 0 ? ` · ${formatLoad(workingVolume)}` : ""}
+            </span>
+          </span>
         </button>
-      </div>
+        </h3>
+        <div className="gym-exercise__actions">
+          {onOpenHistory && (
+            <IconButton
+              label={`Trend for ${exercise.exercise_name}`}
+              icon="chart"
+              title="View progression and 1RM trend"
+              onClick={() => onOpenHistory(exercise.exercise_name)}
+            />
+          )}
+          <IconButton
+            label={`Remove ${exercise.exercise_name}`}
+            icon="trash"
+            title="Remove exercise from session"
+            onClick={handleRemove}
+          />
+        </div>
+      </header>
+
+      {showSets && (
+        <>
+          <div className="gym-exercise__sets">
+            {exercise.sets.map((s) => (
+              <SetRow
+                key={s.id}
+                set={s}
+                prevBenchmark={prevBenchmark}
+                isPr={
+                  !s.is_warmup && prWeight != null && prWeight > 0 && (s.weight ?? 0) > prWeight
+                }
+                onUpdate={(patch) => onUpdateSet(s, patch)}
+                onDelete={() => onDeleteSet(s.id)}
+              />
+            ))}
+          </div>
+
+          <Button block variant="secondary" icon="plus" size="lg" onClick={onAddSet}>
+            Add set
+          </Button>
+        </>
+      )}
     </article>
   );
 };

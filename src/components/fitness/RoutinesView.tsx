@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { WorkoutProgram, ProgramScheduleDay, ProgramExercise } from "../../types/workoutPrograms";
 import { StartSessionSeedExercise } from "../../hooks/useActiveWorkoutSession";
+import { Badge, Button, Card, Chip, EmptyState, Field, IconButton, Input, Modal, Select, useToast } from "../ui";
 
 interface RoutinesViewProps {
   programs: WorkoutProgram[];
@@ -37,6 +38,8 @@ export const RoutinesView: React.FC<RoutinesViewProps> = ({
   addExerciseToRoutine,
   onStartRoutineSession,
 }) => {
+  const toast = useToast();
+  const [showAdd, setShowAdd] = useState(false);
   const [selectedDropdown, setSelectedDropdown] = useState("");
   const [customName, setCustomName] = useState("");
   const [newSets, setNewSets] = useState(3);
@@ -47,8 +50,10 @@ export const RoutinesView: React.FC<RoutinesViewProps> = ({
     const name = customName.trim() || selectedDropdown;
     if (!name) return;
     addExerciseToRoutine(name, newSets, newReps, 90);
+    toast.success(`${name} added to routine.`);
     setCustomName("");
     setSelectedDropdown("");
+    setShowAdd(false);
   };
 
   const handleLaunch = () => {
@@ -64,14 +69,8 @@ export const RoutinesView: React.FC<RoutinesViewProps> = ({
   };
 
   return (
-    <div className="gym-routines-layout">
-      {/* Left Rail: Program Splits */}
-      <aside className="gym-panel" style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
-        <div>
-          <p className="eyebrow">TRAINING ARCHITECT</p>
-          <h3 style={{ marginTop: "4px" }}>Program Splits</h3>
-        </div>
-
+    <div className="gym-routines">
+      <Card title="Program splits" as="aside">
         <div className="gym-program-list">
           {programs.map((prog) => {
             const isSelected = prog.id === selectedProgramId;
@@ -79,165 +78,143 @@ export const RoutinesView: React.FC<RoutinesViewProps> = ({
               <button
                 key={prog.id}
                 type="button"
-                className={`gym-program-item ${isSelected ? "is-selected" : ""}`}
+                aria-pressed={isSelected}
+                className={`gym-program ${isSelected ? "is-selected" : ""}`}
                 onClick={() => {
                   setSelectedProgramId(prog.id);
                   const first = prog.schedule.find((d) => d.status === "training");
                   if (first) setSelectedDayNumber(first.day);
                 }}
               >
-                <strong style={{ fontSize: "0.88rem" }}>{prog.name}</strong>
-                <span
-                  style={{
-                    fontFamily: "var(--font-mono)",
-                    fontSize: "0.7rem",
-                    color: isSelected ? "var(--volt-lime)" : "var(--ink-secondary)",
-                  }}
-                >
-                  {prog.days_per_week}D/WK · {prog.experience.toUpperCase()} · {prog.goal.replace(/_/g, " ").toUpperCase()}
+                <strong>{prog.name}</strong>
+                <span className="muted">
+                  {prog.days_per_week} days/week · {prog.experience} · {prog.goal.replace(/_/g, " ")}
                 </span>
               </button>
             );
           })}
         </div>
-      </aside>
+      </Card>
 
-      {/* Main Pane: Day Editor */}
-      <div className="gym-panel" style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
-        <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: "12px" }}>
-          <div>
-            <p className="eyebrow">{currentProgram.name}</p>
-            <h3 style={{ marginTop: "4px" }}>{currentDay.focus}</h3>
-          </div>
-          <button
-            type="button"
-            className="gym-btn gym-btn-primary"
-            onClick={handleLaunch}
-            disabled={customExercises.length === 0}
-          >
-            🚀 Start This Workout ({customExercises.length} lifts)
-          </button>
-        </div>
-
-        {/* Day Pills */}
-        <div className="gym-day-pills">
-          {trainingDays.map((d) => (
-            <button
-              key={d.day}
-              type="button"
-              className={`gym-day-pill ${d.day === selectedDayNumber ? "is-selected" : ""}`}
-              onClick={() => setSelectedDayNumber(d.day)}
-            >
-              Day {d.day}: {d.focus}
-            </button>
-          ))}
-        </div>
-
-        {/* Editable Exercise List */}
-        <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
-          {customExercises.map((ex, idx) => (
-            <div
-              key={`${ex.name}-${idx}`}
-              style={{
-                display: "flex",
-                flexWrap: "wrap",
-                alignItems: "center",
-                justifyContent: "space-between",
-                gap: "10px",
-                padding: "10px 12px",
-                background: "var(--panel-recessed)",
-                border: "1px solid var(--milled-border)",
-                borderRadius: "var(--radius-sm)",
-              }}
-            >
-              <div style={{ display: "flex", alignItems: "center", gap: "10px", minWidth: "180px", flex: 1 }}>
-                <span className="gym-exercise-idx">{String(idx + 1).padStart(2, "0")}</span>
-                <strong style={{ fontSize: "0.9rem" }}>{ex.name}</strong>
-              </div>
-
-              <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
-                <label style={{ display: "flex", alignItems: "center", gap: "6px", fontSize: "0.74rem", fontFamily: "var(--font-mono)", color: "var(--ink-secondary)" }}>
-                  Sets
-                  <input
-                    type="number"
-                    min={1}
-                    max={12}
-                    className="gym-set-input"
-                    style={{ width: "60px" }}
-                    value={ex.sets}
-                    onChange={(e) => updateExerciseSets(idx, Math.max(1, Number(e.target.value) || 1))}
-                  />
-                </label>
-
-                <label style={{ display: "flex", alignItems: "center", gap: "6px", fontSize: "0.74rem", fontFamily: "var(--font-mono)", color: "var(--ink-secondary)" }}>
-                  Reps
-                  <input
-                    type="text"
-                    className="gym-set-input"
-                    style={{ width: "74px" }}
-                    value={ex.reps}
-                    onChange={(e) => updateExerciseReps(idx, e.target.value)}
-                  />
-                </label>
-
-                <button
-                  type="button"
-                  className="gym-icon-btn"
-                  aria-label={`Remove ${ex.name}`}
-                  onClick={() => removeExercise(idx)}
-                >
-                  ✕
-                </button>
-              </div>
-            </div>
-          ))}
-        </div>
-
-        {/* Add Exercise to Day */}
-        <form onSubmit={handleAdd} className="gym-routine-add-form">
-          <select
-            className="gym-select"
-            value={selectedDropdown}
-            onChange={(e) => setSelectedDropdown(e.target.value)}
-          >
-            <option value="">Pick preset exercise...</option>
-            {allAvailableExercises.map((ex) => (
-              <option key={ex} value={ex}>
-                {ex}
-              </option>
+      <Card
+        pillar="train"
+        title={currentDay.focus}
+        actions={<Badge tone="train">{currentProgram.name}</Badge>}
+      >
+        <div className="stack">
+          <div className="gym-day-chips" role="group" aria-label="Training day">
+            {trainingDays.map((d) => (
+              <Chip
+                key={d.day}
+                tone="train"
+                selected={d.day === selectedDayNumber}
+                onClick={() => setSelectedDayNumber(d.day)}
+              >
+                Day {d.day}: {d.focus}
+              </Chip>
             ))}
-          </select>
+          </div>
 
-          <input
-            type="text"
-            className="gym-input"
-            placeholder="Or custom exercise..."
-            value={customName}
-            onChange={(e) => setCustomName(e.target.value)}
-          />
+          <div className="gym-routine-list">
+            {customExercises.length === 0 ? (
+              <EmptyState compact icon="dumbbell" title="No exercises for this day" body="Add one to build the routine." />
+            ) : (
+              customExercises.map((ex, idx) => (
+                <div key={`${ex.name}-${idx}`} className="gym-routine-item">
+                  <span className="gym-routine-item__idx mono">{String(idx + 1).padStart(2, "0")}</span>
+                  <div className="gym-routine-item__name">
+                    <strong>{ex.name}</strong>
+                  </div>
+                  <label className="gym-routine-item__field">
+                    <span>Sets</span>
+                    <Input
+                      type="number"
+                      inputMode="numeric"
+                      enterKeyHint="done"
+                      min={1}
+                      max={12}
+                      className="mono"
+                      value={ex.sets}
+                      onChange={(e) => updateExerciseSets(idx, Math.max(1, Number(e.target.value) || 1))}
+                    />
+                  </label>
+                  <label className="gym-routine-item__field">
+                    <span>Reps</span>
+                    <Input
+                      className="mono"
+                      value={ex.reps}
+                      onChange={(e) => updateExerciseReps(idx, e.target.value)}
+                    />
+                  </label>
+                  <IconButton label={`Remove ${ex.name}`} icon="trash" onClick={() => removeExercise(idx)} />
+                </div>
+              ))
+            )}
+          </div>
 
-          <input
-            type="number"
-            min={1}
-            className="gym-input"
-            value={newSets}
-            onChange={(e) => setNewSets(Math.max(1, Number(e.target.value) || 1))}
-            title="Target sets"
-          />
+          <div className="gym-routines__actions">
+            <Button icon="plus" onClick={() => setShowAdd(true)}>
+              Add exercise
+            </Button>
+            <Button
+              variant="primary"
+              icon="play"
+              onClick={handleLaunch}
+              disabled={customExercises.length === 0}
+            >
+              Start this workout ({customExercises.length} lifts)
+            </Button>
+          </div>
+        </div>
+      </Card>
 
-          <input
-            type="text"
-            className="gym-input"
-            value={newReps}
-            onChange={(e) => setNewReps(e.target.value)}
-            title="Target reps"
-          />
-
-          <button type="submit" className="gym-btn gym-btn-orange">
-            + Add
-          </button>
+      <Modal
+        open={showAdd}
+        onClose={() => setShowAdd(false)}
+        title="Add exercise"
+        description={`Adds to ${currentDay.focus}.`}
+        footer={
+          <>
+            <Button variant="ghost" onClick={() => setShowAdd(false)}>
+              Cancel
+            </Button>
+            <Button type="submit" form="gym-routine-add" variant="primary" icon="plus">
+              Add
+            </Button>
+          </>
+        }
+      >
+        <form id="gym-routine-add" onSubmit={handleAdd} className="stack">
+          <Field label="Preset exercise">
+            <Select data-autofocus value={selectedDropdown} onChange={(e) => setSelectedDropdown(e.target.value)}>
+              <option value="">Choose a preset</option>
+              {allAvailableExercises.map((ex) => (
+                <option key={ex} value={ex}>
+                  {ex}
+                </option>
+              ))}
+            </Select>
+          </Field>
+          <Field label="Or custom exercise">
+            <Input placeholder="Exercise name" value={customName} onChange={(e) => setCustomName(e.target.value)} />
+          </Field>
+          <div className="gym-form-grid">
+            <Field label="Target sets">
+              <Input
+                type="number"
+                inputMode="numeric"
+                enterKeyHint="done"
+                min={1}
+                value={newSets}
+                onChange={(e) => setNewSets(Math.max(1, Number(e.target.value) || 1))}
+              />
+            </Field>
+            <Field label="Target reps">
+              <Input value={newReps} onChange={(e) => setNewReps(e.target.value)} />
+            </Field>
+          </div>
         </form>
-      </div>
+      </Modal>
     </div>
   );
 };

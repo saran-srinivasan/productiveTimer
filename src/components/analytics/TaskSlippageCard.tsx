@@ -1,5 +1,6 @@
 import React from "react";
 import { SlippageAnalyticsData } from "../../hooks/useAnalytics";
+import { Badge, Card, StatTile, Tone } from "../ui";
 
 interface TaskSlippageCardProps {
   data: SlippageAnalyticsData;
@@ -16,148 +17,56 @@ export const TaskSlippageCard: React.FC<TaskSlippageCardProps> = ({ data }) => {
     frequentBlockers,
   } = data;
 
-  const slippageColor =
-    slippageRatePercentage > 30
-      ? "var(--stamp-crimson)"
-      : slippageRatePercentage > 15
-      ? "var(--phosphor-amber)"
-      : "var(--signal-green)";
+  const rateTone: Tone = slippageRatePercentage > 30 ? "danger" : slippageRatePercentage > 15 ? "habit" : "train";
 
   return (
-    <div className="glass-panel" style={{ padding: "16px", borderRadius: "var(--radius-md)" }}>
-      <div style={{ marginBottom: "12px" }}>
-        <span className="eyebrow">// TEL.05 // EXECUTION ADHERENCE</span>
-        <h3 style={{ fontSize: "1.05rem", color: "var(--ink-pure)", margin: "2px 0 0" }}>
-          Task Slippage & Carry-Forward
-        </h3>
-      </div>
+    <Card title="Slippage and carry-forward" className="insight-card-block">
+      <div className="stack">
+        <div className="insight-tiles insight-tiles--3">
+          <StatTile label="Slippage rate" value={`${slippageRatePercentage}%`} pillar="plan" />
+          <StatTile label="Rescheduled / skipped" value={`${rescheduledCount} / ${skippedCount}`} pillar="habit" />
+          <StatTile label="Overdue tasks" value={overdueTasksCount} pillar="train" />
+        </div>
 
-      <div
-        style={{
-          display: "grid",
-          gridTemplateColumns: "repeat(auto-fit, minmax(130px, 1fr))",
-          gap: "10px",
-          marginBottom: "16px",
-        }}
-      >
-        <div className="metric-card" style={{ padding: "10px" }}>
-          <span style={{ fontSize: "0.68rem" }}>Slippage Rate</span>
-          <strong style={{ color: slippageColor, fontSize: "1.3rem" }}>
-            {slippageRatePercentage}%
-          </strong>
-        </div>
-        <div className="metric-card" style={{ padding: "10px" }}>
-          <span style={{ fontSize: "0.68rem" }}>Rescheduled / Skipped</span>
-          <strong style={{ fontSize: "1.2rem" }}>
-            {rescheduledCount} / {skippedCount}
-          </strong>
-        </div>
-        <div className="metric-card" style={{ padding: "10px" }}>
-          <span style={{ fontSize: "0.68rem" }}>Overdue Tasks</span>
-          <strong
-            style={{
-              fontSize: "1.3rem",
-              color: overdueTasksCount > 0 ? "var(--stamp-crimson)" : "var(--signal-green)",
-            }}
-          >
-            {overdueTasksCount}
-          </strong>
-        </div>
-      </div>
+        <p className="insight-verdict">
+          <Badge tone={rateTone} dot>
+            {rateTone === "train" ? "On track" : rateTone === "habit" ? "Some slippage" : "High slippage"}
+          </Badge>
+        </p>
 
-      {/* Slippage Progress Track */}
-      <div style={{ marginBottom: "16px" }}>
-        <div
-          style={{
-            display: "flex",
-            justifyContent: "space-between",
-            fontSize: "0.72rem",
-            fontFamily: "var(--font-mono)",
-            marginBottom: "6px",
-          }}
-        >
-          <span style={{ color: "var(--ink-secondary)" }}>Planned Blocks Delivery</span>
-          <span style={{ color: "var(--ink-pure)" }}>
-            {completedBlocksCount} of {totalPlannedBlocks} Completed
-          </span>
-        </div>
-        <div
-          style={{
-            height: "8px",
-            background: "var(--panel-recessed)",
-            borderRadius: "4px",
-            overflow: "hidden",
-            display: "flex",
-          }}
-        >
+        <div>
+          <div className="insight-row-head">
+            <span className="muted">Planned blocks delivered</span>
+            <span className="mono">{completedBlocksCount} of {totalPlannedBlocks}</span>
+          </div>
           {totalPlannedBlocks > 0 ? (
-            <>
-              <div
-                style={{
-                  width: `${(completedBlocksCount / totalPlannedBlocks) * 100}%`,
-                  background: "var(--signal-green)",
-                }}
-                title={`Completed: ${completedBlocksCount}`}
-              />
-              <div
-                style={{
-                  width: `${(rescheduledCount / totalPlannedBlocks) * 100}%`,
-                  background: "var(--phosphor-amber)",
-                }}
-                title={`Rescheduled: ${rescheduledCount}`}
-              />
-              <div
-                style={{
-                  width: `${(skippedCount / totalPlannedBlocks) * 100}%`,
-                  background: "var(--stamp-crimson)",
-                }}
-                title={`Skipped: ${skippedCount}`}
-              />
-            </>
+            <div
+              className="insight-split"
+              role="img"
+              aria-label={`${completedBlocksCount} completed, ${rescheduledCount} rescheduled, ${skippedCount} skipped of ${totalPlannedBlocks} planned blocks`}
+            >
+              <span className="insight-split__seg insight-split__seg--accurate" style={{ flexGrow: completedBlocksCount }} title={`Completed: ${completedBlocksCount}`} />
+              <span className="insight-split__seg insight-split__seg--rescheduled" style={{ flexGrow: rescheduledCount }} title={`Rescheduled: ${rescheduledCount}`} />
+              <span className="insight-split__seg insight-split__seg--underestimated" style={{ flexGrow: skippedCount }} title={`Skipped: ${skippedCount}`} />
+            </div>
           ) : (
-            <div style={{ width: "100%", background: "var(--panel-elevated)" }} />
+            <p className="muted insight-note">No planned blocks in the planner yet.</p>
+          )}
+        </div>
+
+        <div>
+          <h4 className="insight-subhead">Recurring blockers</h4>
+          {frequentBlockers.length > 0 ? (
+            <div className="row row--wrap">
+              {frequentBlockers.map((b) => (
+                <Badge key={b.word} tone="habit">#{b.word} ({b.count})</Badge>
+              ))}
+            </div>
+          ) : (
+            <p className="muted insight-note">No recurring themes found in your notes.</p>
           )}
         </div>
       </div>
-
-      {/* Frequent Blocker Themes */}
-      <div>
-        <span
-          style={{
-            fontSize: "0.68rem",
-            color: "var(--ink-secondary)",
-            fontFamily: "var(--font-mono)",
-            display: "block",
-            marginBottom: "6px",
-          }}
-        >
-          RECURRING BLOCKER THEMES:
-        </span>
-        {frequentBlockers.length > 0 ? (
-          <div style={{ display: "flex", flexWrap: "wrap", gap: "6px" }}>
-            {frequentBlockers.map((b) => (
-              <span
-                key={b.word}
-                style={{
-                  padding: "3px 8px",
-                  background: "rgba(255, 87, 34, 0.12)",
-                  border: "1px solid rgba(255, 87, 34, 0.3)",
-                  borderRadius: "var(--radius-xs)",
-                  fontSize: "0.72rem",
-                  fontFamily: "var(--font-mono)",
-                  color: "var(--hazard-orange)",
-                }}
-              >
-                #{b.word} ({b.count})
-              </span>
-            ))}
-          </div>
-        ) : (
-          <p className="empty-state" style={{ padding: "6px 0", fontSize: "0.7rem" }}>
-            [NO RECURRING BLOCKERS DETECTED IN NOTES]
-          </p>
-        )}
-      </div>
-    </div>
+    </Card>
   );
 };

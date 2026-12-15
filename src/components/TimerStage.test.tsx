@@ -23,10 +23,28 @@ describe("<TimerStage />", () => {
       />,
     );
 
-    expect(screen.getByText(/CHRONO STANDBY/i)).toBeInTheDocument();
+    expect(screen.getByText(/No lane selected/i)).toBeInTheDocument();
     expect(screen.getByText(/00:00:00/)).toBeInTheDocument();
-    expect(screen.getByText(/STATUS: READY/i)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /Stamp Log/i })).toBeDisabled();
+    expect(screen.getByRole("status")).toHaveTextContent("Ready");
+    expect(screen.getByRole("button", { name: /Log session/i })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /Discard/i })).toBeDisabled();
+  });
+
+  it("starts the selected lane from the idle state", () => {
+    const handleStart = vi.fn();
+    render(
+      <TimerStage
+        lanes={[mockTask]}
+        onStart={handleStart}
+        onLogSession={vi.fn()}
+        onPause={vi.fn()}
+        onResume={vi.fn()}
+        setNote={vi.fn()}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /^Start$/i }));
+    expect(handleStart).toHaveBeenCalledWith("task-1", null);
   });
 
   it("renders active running task with clock and interactive buttons", () => {
@@ -48,16 +66,16 @@ describe("<TimerStage />", () => {
       />,
     );
 
-    expect(screen.getByText(/LANE: Antigravity Dev/i)).toBeInTheDocument();
+    expect(screen.getByText(/Antigravity Dev/i)).toBeInTheDocument();
     expect(screen.getByText(/00:02:05/)).toBeInTheDocument();
-    expect(screen.getByText(/STATUS: ENGAGED/i)).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("Running");
 
     const pauseBtn = screen.getByTitle(/Pause active timer/i);
     expect(pauseBtn).not.toBeDisabled();
     fireEvent.click(pauseBtn);
     expect(handlePause).toHaveBeenCalledTimes(1);
 
-    const discardBtn = screen.getByTitle(/Discard \/ cancel active timer/i);
+    const discardBtn = screen.getByTitle(/Discard active timer/i);
     expect(discardBtn).not.toBeDisabled();
     fireEvent.click(discardBtn);
     expect(handleCancel).toHaveBeenCalledTimes(1);
@@ -84,13 +102,12 @@ describe("<TimerStage />", () => {
       />,
     );
 
-    expect(screen.getByText(/STATUS: PAUSED/i)).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("Paused");
     const resumeBtn = screen.getByTitle(/Resume paused timer/i);
     expect(resumeBtn).not.toBeDisabled();
     fireEvent.click(resumeBtn);
     expect(handleResume).toHaveBeenCalledTimes(1);
 
-    const pauseBtn = screen.getByTitle(/Pause active timer/i);
-    expect(pauseBtn).toBeDisabled();
+    expect(screen.queryByTitle(/Pause active timer/i)).not.toBeInTheDocument();
   });
 });

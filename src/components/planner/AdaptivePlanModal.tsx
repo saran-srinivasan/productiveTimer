@@ -10,6 +10,7 @@ import {
   ProposedBlock,
 } from "../../utils/adaptivePlanner";
 import { createPlannedBlockApi } from "../../apiClient";
+import { Badge, Button, EmptyState, Field, Input, Modal, cx, useToast } from "../ui";
 
 interface AdaptivePlanModalProps {
   isOpen: boolean;
@@ -37,6 +38,7 @@ export const AdaptivePlanModal: React.FC<AdaptivePlanModalProps> = ({
   const [selectedBlocks, setSelectedBlocks] = useState<ProposedBlock[]>([]);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const toast = useToast();
 
   // Generate proposal whenever params change
   useEffect(() => {
@@ -55,8 +57,6 @@ export const AdaptivePlanModal: React.FC<AdaptivePlanModalProps> = ({
     setProposal(prop);
     setSelectedBlocks(prop.proposedBlocks);
   }, [isOpen, date, tasks, existingBlocks, workStart, workEnd, capacityHours, estimationBiasFactor]);
-
-  if (!isOpen) return null;
 
   const toggleBlock = (block: ProposedBlock) => {
     if (selectedBlocks.some((b) => b.action_task_id === block.action_task_id && b.start_at === block.start_at)) {
@@ -91,6 +91,7 @@ export const AdaptivePlanModal: React.FC<AdaptivePlanModalProps> = ({
         }),
       );
 
+      toast.success(`${selectedBlocks.length} block${selectedBlocks.length === 1 ? "" : "s"} scheduled`);
       onPlanApplied();
       onClose();
     } catch (err: any) {
@@ -102,273 +103,98 @@ export const AdaptivePlanModal: React.FC<AdaptivePlanModalProps> = ({
 
   const totalSelectedMin = selectedBlocks.reduce((acc, b) => acc + b.duration_minutes, 0);
 
-  return (
-    <div
-      className="modal-backdrop"
-      onClick={onClose}
-      style={{
-        position: "fixed",
-        inset: 0,
-        background: "rgba(0, 0, 0, 0.75)",
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "center",
-        zIndex: 1000,
-        padding: "16px",
-      }}
-    >
-      <div
-        className="modal-box glass-panel"
-        onClick={(e) => e.stopPropagation()}
-        style={{
-          width: "min(620px, 100%)",
-          padding: "24px",
-          borderRadius: "var(--radius-md)",
-          background: "var(--panel-module)",
-          border: "1px solid var(--volt-lime)",
-          boxShadow: "0 0 24px rgba(204, 255, 0, 0.15)",
-          maxHeight: "90vh",
-          display: "flex",
-          flexDirection: "column",
-        }}
+  const footer = (
+    <>
+      <span className="plan-adapt__total mono">
+        {Math.round((totalSelectedMin / 60) * 10) / 10}h of {capacityHours}h capacity
+      </span>
+      <Button variant="ghost" onClick={onClose} disabled={submitting}>
+        Dismiss
+      </Button>
+      <Button
+        variant="primary"
+        pillar="plan"
+        id="apply-adaptive-plan-btn"
+        loading={submitting}
+        disabled={selectedBlocks.length === 0}
+        onClick={handleApplySchedule}
       >
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: "16px" }}>
-          <div>
-            <span className="eyebrow">// OPTIMIZER // ADAPTIVE CAPACITY PLAN</span>
-            <h3 style={{ margin: "2px 0 0", fontSize: "1.2rem", color: "var(--ink-pure)" }}>
-              Draft Schedule Proposal: {date}
-            </h3>
+        {`Accept schedule (${selectedBlocks.length} ${selectedBlocks.length === 1 ? "block" : "blocks"})`}
+      </Button>
+    </>
+  );
+
+  return (
+    <Modal
+      open={isOpen}
+      onClose={onClose}
+      size="lg"
+      title="Suggested schedule"
+      description={`Draft plan for ${date}. Untick anything you do not want.`}
+      footer={footer}
+    >
+      <div className="plan-adapt__config">
+        <Field label="Work window">
+          <div className="plan-adapt__pair">
+            <Input type="time" value={workStart} onChange={(e) => setWorkStart(e.target.value)} aria-label="Work start" />
+            <span className="muted">to</span>
+            <Input type="time" value={workEnd} onChange={(e) => setWorkEnd(e.target.value)} aria-label="Work end" />
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            style={{
-              background: "transparent",
-              border: "none",
-              color: "var(--ink-secondary)",
-              fontSize: "1.2rem",
-              cursor: "pointer",
-            }}
-          >
-            ✕
-          </button>
-        </div>
-
-        {/* Configuration strip */}
-        <div
-          style={{
-            display: "grid",
-            gridTemplateColumns: "repeat(3, 1fr)",
-            gap: "10px",
-            background: "var(--panel-recessed)",
-            padding: "10px 12px",
-            borderRadius: "var(--radius-sm)",
-            marginBottom: "16px",
-            fontSize: "0.75rem",
-            fontFamily: "var(--font-mono)",
-          }}
-        >
-          <div>
-            <label style={{ display: "block", color: "var(--ink-secondary)", marginBottom: "4px" }}>
-              Work Hours
-            </label>
-            <div style={{ display: "flex", alignItems: "center", gap: "4px" }}>
-              <input
-                type="time"
-                value={workStart}
-                onChange={(e) => setWorkStart(e.target.value)}
-                style={{ padding: "2px 4px", fontSize: "0.72rem", background: "var(--panel-elevated)", color: "var(--ink-pure)", border: "1px solid var(--milled-border)", borderRadius: "3px" }}
-              />
-              <span>-</span>
-              <input
-                type="time"
-                value={workEnd}
-                onChange={(e) => setWorkEnd(e.target.value)}
-                style={{ padding: "2px 4px", fontSize: "0.72rem", background: "var(--panel-elevated)", color: "var(--ink-pure)", border: "1px solid var(--milled-border)", borderRadius: "3px" }}
-              />
-            </div>
-          </div>
-
-          <div>
-            <label style={{ display: "block", color: "var(--ink-secondary)", marginBottom: "4px" }}>
-              Capacity Cap
-            </label>
-            <div style={{ display: "flex", alignItems: "center", gap: "4px" }}>
-              <input
-                type="number"
-                min="1"
-                max="12"
-                value={capacityHours}
-                onChange={(e) => setCapacityHours(Number(e.target.value) || 6)}
-                style={{ width: "50px", padding: "2px 4px", fontSize: "0.72rem", background: "var(--panel-elevated)", color: "var(--ink-pure)", border: "1px solid var(--milled-border)", borderRadius: "3px" }}
-              />
-              <span style={{ color: "var(--ink-primary)" }}>hours</span>
-            </div>
-          </div>
-
-          <div>
-            <label style={{ display: "block", color: "var(--ink-secondary)", marginBottom: "4px" }}>
-              Bias Calibrator
-            </label>
-            <span style={{ color: "var(--volt-lime)", fontWeight: 700 }}>
-              {estimationBiasFactor.toFixed(2)}x Multiplier
-            </span>
-          </div>
-        </div>
-
-        {error && (
-          <div style={{ color: "var(--stamp-crimson)", fontSize: "0.75rem", marginBottom: "10px", fontFamily: "var(--font-mono)" }}>
-            Error: {error}
-          </div>
-        )}
-
-        {/* Proposed Blocks List */}
-        <div style={{ flex: 1, overflowY: "auto", display: "flex", flexDirection: "column", gap: "8px", marginBottom: "16px" }}>
-          {proposal && proposal.proposedBlocks.length > 0 ? (
-            proposal.proposedBlocks.map((b) => {
-              const isSelected = selectedBlocks.some(
-                (sb) => sb.action_task_id === b.action_task_id && sb.start_at === b.start_at,
-              );
-              return (
-                <div
-                  key={`${b.action_task_id}-${b.start_at}`}
-                  onClick={() => toggleBlock(b)}
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "space-between",
-                    gap: "10px",
-                    padding: "10px 12px",
-                    background: isSelected ? "rgba(204, 255, 0, 0.08)" : "var(--panel-recessed)",
-                    border: `1px solid ${isSelected ? "var(--volt-lime)" : "var(--milled-border)"}`,
-                    borderRadius: "var(--radius-sm)",
-                    cursor: "pointer",
-                    transition: "all 0.15s ease",
-                  }}
-                >
-                  <div style={{ display: "flex", alignItems: "center", gap: "10px", minWidth: 0, flex: 1 }}>
-                    <input
-                      type="checkbox"
-                      checked={isSelected}
-                      onChange={() => {}}
-                      style={{ cursor: "pointer", accentColor: "var(--volt-lime)" }}
-                    />
-                    <div style={{ minWidth: 0 }}>
-                      <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
-                        <span
-                          style={{
-                            fontSize: "0.62rem",
-                            fontFamily: "var(--font-mono)",
-                            textTransform: "uppercase",
-                            padding: "1px 4px",
-                            borderRadius: "2px",
-                            background:
-                              b.priority === "urgent"
-                                ? "var(--stamp-crimson)"
-                                : b.priority === "high"
-                                ? "var(--hazard-orange)"
-                                : "var(--panel-elevated)",
-                            color: b.priority === "urgent" || b.priority === "high" ? "#fff" : "var(--ink-secondary)",
-                          }}
-                        >
-                          {b.priority}
-                        </span>
-                        <strong
-                          style={{
-                            fontSize: "0.85rem",
-                            color: "var(--ink-pure)",
-                            overflow: "hidden",
-                            textOverflow: "ellipsis",
-                            whiteSpace: "nowrap",
-                          }}
-                          title={b.task_title}
-                        >
-                          {b.task_title}
-                        </strong>
-                      </div>
-                      <span style={{ fontSize: "0.7rem", color: "var(--ink-secondary)", fontFamily: "var(--font-mono)" }}>
-                        {b.notes}
-                      </span>
-                    </div>
-                  </div>
-
-                  <div style={{ textAlign: "right", fontFamily: "var(--font-mono)", flexShrink: 0 }}>
-                    <strong style={{ fontSize: "0.85rem", color: "var(--volt-lime)" }}>
-                      {b.start_at} - {b.end_at}
-                    </strong>
-                    <span style={{ display: "block", fontSize: "0.7rem", color: "var(--ink-secondary)" }}>
-                      {b.duration_minutes}m (was {b.original_estimate_minutes}m)
-                    </span>
-                  </div>
-                </div>
-              );
-            })
-          ) : (
-            <p className="empty-state" style={{ padding: "24px 0", textAlign: "center" }}>
-              [NO ACTIONABLE TASKS TO SCHEDULE OR FREE CAPACITY EXHAUSTED]
-            </p>
-          )}
-        </div>
-
-        {/* Capacity Rollup Footer */}
-        <div
-          style={{
-            paddingTop: "12px",
-            borderTop: "1px solid var(--milled-border)",
-            display: "flex",
-            justifyContent: "space-between",
-            alignItems: "center",
-            flexWrap: "wrap",
-            gap: "10px",
-          }}
-        >
-          <div style={{ fontSize: "0.75rem", fontFamily: "var(--font-mono)" }}>
-            <span style={{ color: "var(--ink-secondary)" }}>PLANNED: </span>
-            <strong style={{ color: "var(--ink-pure)" }}>{Math.round(totalSelectedMin / 60 * 10) / 10}h</strong>
-            <span style={{ color: "var(--ink-secondary)" }}> / {capacityHours}h CAP</span>
-          </div>
-
-          <div style={{ display: "flex", gap: "8px" }}>
-            <button
-              type="button"
-              onClick={onClose}
-              disabled={submitting}
-              style={{
-                padding: "8px 14px",
-                background: "transparent",
-                color: "var(--ink-secondary)",
-                border: "1px solid var(--milled-border)",
-                borderRadius: "var(--radius-xs)",
-                fontFamily: "var(--font-mono)",
-                fontSize: "0.78rem",
-                cursor: "pointer",
-              }}
-            >
-              Dismiss
-            </button>
-            <button
-              type="button"
-              id="apply-adaptive-plan-btn"
-              onClick={handleApplySchedule}
-              disabled={submitting || selectedBlocks.length === 0}
-              style={{
-                padding: "8px 16px",
-                background: "var(--volt-lime)",
-                color: "#0a0d13",
-                fontWeight: 800,
-                border: "none",
-                borderRadius: "var(--radius-xs)",
-                fontFamily: "var(--font-mono)",
-                fontSize: "0.78rem",
-                cursor: "pointer",
-                boxShadow: "0 0 10px var(--volt-glow)",
-              }}
-            >
-              {submitting ? "Writing Blocks..." : `Accept Schedule (${selectedBlocks.length} Blocks)`}
-            </button>
-          </div>
+        </Field>
+        <Field label="Capacity (hours)">
+          <Input
+            type="number"
+            inputMode="numeric"
+            min={1}
+            max={16}
+            value={capacityHours}
+            onChange={(e) => setCapacityHours(Number(e.target.value) || 6)}
+          />
+        </Field>
+        <div className="plan-adapt__bias">
+          <span className="plan-adapt__bias-label">Estimate adjustment</span>
+          <span className="mono">{estimationBiasFactor.toFixed(2)}x</span>
         </div>
       </div>
-    </div>
+
+      {error && (
+        <p className="plan-adapt__error" role="alert">
+          {error}
+        </p>
+      )}
+
+      {proposal && proposal.proposedBlocks.length > 0 ? (
+        <ul className="plan-adapt__list">
+          {proposal.proposedBlocks.map((b) => {
+            const key = `${b.action_task_id}-${b.start_at}`;
+            const isSelected = selectedBlocks.some(
+              (sb) => sb.action_task_id === b.action_task_id && sb.start_at === b.start_at,
+            );
+            return (
+              <li key={key}>
+                <label className={cx("plan-adapt__item", isSelected && "is-selected")}>
+                  <input type="checkbox" checked={isSelected} onChange={() => toggleBlock(b)} />
+                  <span className="plan-adapt__text">
+                    <span className="plan-adapt__title truncate" title={b.task_title}>
+                      {b.task_title}
+                    </span>
+                    {b.notes && <span className="plan-adapt__notes">{b.notes}</span>}
+                  </span>
+                  <Badge tone={b.priority === "urgent" ? "danger" : b.priority === "high" ? "accent" : "neutral"}>{b.priority}</Badge>
+                  <span className="plan-adapt__when mono">
+                    {b.start_at} - {b.end_at}
+                    <span className="plan-adapt__dur">
+                      {b.duration_minutes}m (was {b.original_estimate_minutes}m)
+                    </span>
+                  </span>
+                </label>
+              </li>
+            );
+          })}
+        </ul>
+      ) : (
+        <EmptyState compact icon="calendar" title="Nothing to schedule" body="There are no actionable tasks, or the free capacity is used up." />
+      )}
+    </Modal>
   );
 };

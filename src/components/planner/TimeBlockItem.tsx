@@ -1,234 +1,104 @@
 import React from "react";
 import { PlannedBlockWithTaskDto } from "../../types/api";
+import { Badge, IconButton, Icon, cx } from "../ui";
 
 interface TimeBlockItemProps {
   block: PlannedBlockWithTaskDto;
   hasConflict?: boolean;
+  /** Minutes from midnight of the block start (drives `--start`). */
+  startMinutes?: number;
+  /** Duration in minutes (drives `--span`). */
+  spanMinutes?: number;
+  /** Side-by-side lane for overlapping blocks. */
+  column?: number;
+  columns?: number;
   onToggleStatus: (block: PlannedBlockWithTaskDto) => void;
   onEdit: (block: PlannedBlockWithTaskDto) => void;
   onDelete: (id: string) => void;
 }
 
+const toMinutes = (t: string) => {
+  const [h, m] = t.split(":").map(Number);
+  return (h || 0) * 60 + (m || 0);
+};
+
+const STATUS_LABEL: Record<string, string> = {
+  planned: "Planned",
+  completed: "Done",
+  skipped: "Skipped",
+  rescheduled: "Rescheduled",
+};
+
 export const TimeBlockItem: React.FC<TimeBlockItemProps> = ({
   block,
   hasConflict = false,
+  startMinutes,
+  spanMinutes,
+  column = 0,
+  columns = 1,
   onToggleStatus,
   onEdit,
   onDelete,
 }) => {
-  const isCompleted = block.status === "completed";
+  const isDone = block.status === "completed";
   const isSkipped = block.status === "skipped";
+  const start = startMinutes ?? toMinutes(block.start_at);
+  const end = toMinutes(block.end_at);
+  const span = spanMinutes ?? Math.max(15, end > start ? end - start : 60);
+  const compact = span <= 45;
 
-  const getPriorityColor = (priority?: string | null) => {
-    switch (priority) {
-      case "urgent":
-        return "var(--stamp-crimson)";
-      case "high":
-        return "var(--hazard-orange)";
-      case "medium":
-        return "var(--phosphor-amber)";
-      case "low":
-      default:
-        return "var(--chrono-cyan)";
-    }
-  };
-
-  const getStatusColor = (status: string) => {
-    switch (status) {
-      case "completed":
-        return "var(--signal-green)";
-      case "skipped":
-        return "var(--ink-muted)";
-      case "rescheduled":
-        return "var(--phosphor-amber)";
-      case "planned":
-      default:
-        return "var(--volt-lime)";
-    }
-  };
+  const style = {
+    "--start": start,
+    "--span": span,
+    "--col": column,
+    "--cols": columns,
+    ...(block.project_color ? { "--c": block.project_color } : {}),
+  } as React.CSSProperties;
 
   return (
     <div
-      style={{
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "space-between",
-        padding: "12px 16px",
-        background: isCompleted ? "rgba(0, 0, 0, 0.25)" : "var(--panel-module)",
-        border: hasConflict
-          ? "2px solid var(--stamp-crimson)"
-          : isCompleted
-          ? "1px solid var(--milled-border)"
-          : "1px solid var(--milled-border)",
-        borderLeft: `4px solid ${getStatusColor(block.status)}`,
-        borderRadius: "6px",
-        gap: "12px",
-        transition: "all 0.2s ease",
-        opacity: isCompleted || isSkipped ? 0.75 : 1,
-      }}
+      className={cx(
+        "plan-block",
+        compact && "plan-block--compact",
+        isDone && "is-done",
+        isSkipped && "is-skipped",
+        block.status === "rescheduled" && "is-rescheduled",
+        hasConflict && "has-conflict",
+      )}
+      style={style}
     >
-      {/* Time & Conflict Info */}
-      <div style={{ display: "flex", flexDirection: "column", gap: "2px", minWidth: "90px" }}>
-        <span
-          style={{
-            fontFamily: "var(--font-mono)",
-            fontSize: "12px",
-            fontWeight: "800",
-            color: isCompleted ? "var(--fore-muted)" : "var(--fore-primary)",
-            letterSpacing: "0.04em",
-          }}
-        >
+      <button
+        type="button"
+        className={cx("check-btn plan-block__check", isDone && "is-checked")}
+        onClick={() => onToggleStatus(block)}
+        aria-pressed={isDone}
+        aria-label={isDone ? "Mark as planned" : "Mark as done"}
+      >
+        {isDone && <Icon name="check" size={13} />}
+      </button>
+
+      <button type="button" className="plan-block__main" onClick={() => onEdit(block)} aria-label={`Edit block ${block.task_title || "Focus block"}`}>
+        <span className="plan-block__time mono">
           {block.start_at} - {block.end_at}
         </span>
+        <span className="plan-block__title">{block.task_title || "Focus block"}</span>
+        {!compact && (block.project_name || block.task_priority || block.notes) && (
+          <span className="plan-block__meta">
+            {block.project_name && <span className="plan-block__project">{block.project_name}</span>}
+            {block.task_priority && <span className="plan-block__prio">{block.task_priority}</span>}
+            {block.notes && <span className="plan-block__notes">{block.notes}</span>}
+          </span>
+        )}
+      </button>
+
+      <div className="plan-block__aside">
         {hasConflict && (
-          <span
-            style={{
-              fontSize: "10px",
-              fontFamily: "var(--font-mono)",
-              color: "var(--stamp-crimson)",
-              fontWeight: "900",
-            }}
-          >
-            ⚠ CONFLICT
-          </span>
+          <Badge tone="danger" dot>
+            Overlaps
+          </Badge>
         )}
-      </div>
-
-      {/* Main Task & Project Details */}
-      <div style={{ flex: 1, minWidth: 0 }}>
-        <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap", marginBottom: "4px" }}>
-          {block.project_name && (
-            <span
-              style={{
-                fontFamily: "var(--font-mono)",
-                fontSize: "10px",
-                fontWeight: "700",
-                color: block.project_color || "var(--chrono-cyan)",
-                background: "rgba(0, 0, 0, 0.4)",
-                padding: "1px 6px",
-                borderRadius: "3px",
-                border: `1px solid ${block.project_color || "var(--milled-border)"}`,
-              }}
-            >
-              📁 {block.project_name}
-            </span>
-          )}
-
-          {block.task_priority && (
-            <span
-              style={{
-                fontFamily: "var(--font-mono)",
-                fontSize: "10px",
-                fontWeight: "800",
-                textTransform: "uppercase",
-                color: getPriorityColor(block.task_priority),
-              }}
-            >
-              • {block.task_priority}
-            </span>
-          )}
-
-          <span
-            style={{
-              fontFamily: "var(--font-mono)",
-              fontSize: "10px",
-              textTransform: "uppercase",
-              padding: "1px 6px",
-              borderRadius: "3px",
-              color: getStatusColor(block.status),
-              background: "rgba(0, 0, 0, 0.3)",
-              border: `1px solid ${getStatusColor(block.status)}`,
-              fontWeight: "700",
-            }}
-          >
-            {block.status}
-          </span>
-        </div>
-
-        <div
-          style={{
-            fontSize: "13px",
-            fontWeight: "700",
-            color: isCompleted ? "var(--fore-muted)" : "var(--fore-primary)",
-            textDecoration: isCompleted ? "line-through" : "none",
-            whiteSpace: "nowrap",
-            overflow: "hidden",
-            textOverflow: "ellipsis",
-          }}
-        >
-          {block.task_title || "General Scheduled Block"}
-        </div>
-
-        {block.notes && (
-          <div
-            style={{
-              fontSize: "11px",
-              color: "var(--fore-muted)",
-              marginTop: "2px",
-              whiteSpace: "nowrap",
-              overflow: "hidden",
-              textOverflow: "ellipsis",
-            }}
-          >
-            {block.notes}
-          </div>
-        )}
-      </div>
-
-      {/* Action Controls */}
-      <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
-        <button
-          type="button"
-          onClick={() => onToggleStatus(block)}
-          title={isCompleted ? "Mark planned" : "Mark completed"}
-          style={{
-            background: isCompleted ? "var(--signal-green)" : "transparent",
-            color: isCompleted ? "#000" : "var(--fore-muted)",
-            border: `1px solid ${isCompleted ? "var(--signal-green)" : "var(--milled-border)"}`,
-            borderRadius: "4px",
-            padding: "4px 8px",
-            fontSize: "11px",
-            fontFamily: "var(--font-mono)",
-            fontWeight: "700",
-            cursor: "pointer",
-          }}
-        >
-          {isCompleted ? "✓ DONE" : "COMPLETE"}
-        </button>
-
-        <button
-          type="button"
-          onClick={() => onEdit(block)}
-          title="Edit Block"
-          style={{
-            background: "transparent",
-            color: "var(--fore-muted)",
-            border: "1px solid var(--milled-border)",
-            borderRadius: "4px",
-            padding: "4px 8px",
-            fontSize: "11px",
-            fontFamily: "var(--font-mono)",
-            cursor: "pointer",
-          }}
-        >
-          EDIT
-        </button>
-
-        <button
-          type="button"
-          onClick={() => onDelete(block.id)}
-          title="Delete Block"
-          style={{
-            background: "transparent",
-            color: "var(--stamp-crimson)",
-            border: "none",
-            fontSize: "14px",
-            cursor: "pointer",
-            padding: "4px 6px",
-          }}
-        >
-          ✕
-        </button>
+        {block.status !== "planned" && <Badge tone={isDone ? "habit" : "neutral"}>{STATUS_LABEL[block.status] ?? block.status}</Badge>}
+        {!compact && <IconButton label="Delete block" icon="trash" variant="ghost" size="sm" className="plan-block__delete" onClick={() => onDelete(block.id)} />}
       </div>
     </div>
   );

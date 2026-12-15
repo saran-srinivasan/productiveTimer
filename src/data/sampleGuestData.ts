@@ -1,10 +1,9 @@
 import { LedgerData, FocusTask, FocusSession, WorkoutEntry, TaskCompletion } from "../types/ledger";
+import { todayKeyOffset } from "../utils/date";
 
 // Helper to format date offset from today
 const getDateOffset = (dayOffset: number): string => {
-  const d = new Date();
-  d.setDate(d.getDate() + dayOffset);
-  return d.toISOString().split("T")[0];
+  return todayKeyOffset(dayOffset);
 };
 
 export const buildSampleGuestLedger = (): LedgerData => {

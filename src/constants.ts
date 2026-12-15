@@ -4,7 +4,7 @@ export const STORAGE_KEY = "focus-ledger-v1";
 
 export const starterTasks: FocusTask[] = [
   { id: "task-gym", name: "Gym", targetMinutes: 45, color: "#ff5722", icon: "🏋️" },
-  { id: "task-code", name: "Code", targetMinutes: 120, color: "#ccff00", icon: "💻" },
+  { id: "task-code", name: "Code", targetMinutes: 120, color: "#4D8DFF", icon: "💻" },
   { id: "task-trade", name: "Trade", targetMinutes: 60, color: "#00e5ff", icon: "📈" },
 ];
 
